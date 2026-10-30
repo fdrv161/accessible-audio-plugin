@@ -46,9 +46,23 @@ every area first.
   titleChanged plus announcement, valueChanged of a focused slider plus an
   announcement of the value.
 - Fix: one channel per event. Focus moves speak by themselves; value changes of
-  real sliders speak by themselves (JUCE raises valueChanged). Announce only what
-  no focus or value change says. After a focus move use Announcer::say (delayed).
-- Seen in: LSampler-24 TEST39, TEST55, TEST125.
+  real sliders speak by themselves (JUCE raises valueChanged), but ONLY while that
+  slider has focus. Announce only what no focus or value change says. After a focus
+  move use Announcer::say (delayed), and never put a manual announcement over the
+  native focus speech of a control (it hides the role, state and shortcut NVDA reads).
+- Opposite case, also SPK-03 territory: a hotkey changes a value while focus is on a
+  list, grid or entry field, not on the slider: nothing is spoken. Announce the new
+  value text explicitly, once, only if it really changed (LB-303 TEST1.5:
+  announceSelectedValueChanged).
+- Seen in: LSampler-24 TEST39, TEST55, TEST125; LB-303 TEST1.5, TEST2.4.6.
+
+### SPK-12
+**Window name read twice on entry.** Minor. Manual.
+- Hears: the plugin name twice when focus enters the plugin window.
+- Cause: REAPER already names the FX window; a named editor root repeats it.
+- Fix: return `createIgnoredAccessibilityHandler (*this)` from the editor's
+  createAccessibilityHandler(): children stay accessible, the root is not announced
+  (LJuno-116, LB-303). Check that initial focus still lands on the first control.
 
 ### SPK-04
 **Message stuck in title or description.** Major. Script.
@@ -121,6 +135,12 @@ every area first.
   getAccessibilityHandler()->grabFocus(); one entry phrase at most.
 - Verify: open the plugin from the FX chain and as a floating window; NVDA names the
   first element.
+- Open question: when REAPER opens the editor by itself (FX just added), grabbing focus
+  pulls the user out of the FX list. LB-303 (TEST2.4.5) does not grab in the
+  constructor: the editor is a keyboardFocusContainer that wants focus, and only when
+  REAPER gives it focus (focusGained) does it move focus to the remembered element
+  about 110 ms later. LJuno-116 moves focus on visibilityChanged. Not decided by
+  testing yet: ask the user which behaviour they prefer.
 
 ### FOC-02
 **Focus left on a hidden, disabled or removed element.** Critical. Manual, grep.
@@ -137,7 +157,13 @@ every area first.
 - Fix: return to the element that opened it (a button) or to the main element (when
   opened by a hotkey); do it asynchronously (callAsync / callAfterDelay 50 ms) with a
   SafePointer; handle menu result 0.
-- Seen in: LSampler-24 TEST108.
+- Stubborn case: after a ComboBox popup or a list hidden while handling Enter, NVDA
+  says the grid has focus but arrows still go to the closed list. Fix (LB-303): call
+  hidePopup(), restore focus, then once more about 65 ms later, but only if the user
+  has not moved on meanwhile (same screen and item, no Tab away); use a generation
+  counter so a newer restore cancels an older one; clearCurrentlyFocusedHandler,
+  grabKeyboardFocus, grabFocus, then announce the restored item.
+- Seen in: LSampler-24 TEST108; LB-303 commits dd818a4, d0722b9.
 
 ### FOC-04
 **grabKeyboardFocus in a constructor.** Major. Script.
@@ -151,6 +177,9 @@ every area first.
   returning to an element JUCE may think is still focused, call
   AccessibilityHandler::clearCurrentlyFocusedHandler() first. A 1 ms deferred
   grabFocus() in focusGained helped LSampler-24 when entering from REAPER.
+- A component that was just shown or changed its purpose (a field renamed from
+  "Rename preset" to "New folder"): call invalidateAccessibilityHandler() before
+  grabFocus(), so UIA gets the current role and title (LJuno-116).
 
 ### FOC-06
 **Tab order wrong or broken.** Major. Manual, uia_inspect.ps1.
@@ -159,6 +188,10 @@ every area first.
 - Fix: setExplicitFocusOrder or a focus container (FocusContainerType::
   keyboardFocusContainer) on modal screens; derive Tab cycles from one list of
   components; multi-cell widgets get one Tab stop (roving focus).
+- Extra stops: buttons that only duplicate a hotkey (previous/next preset) do not need
+  a Tab stop (setWantsKeyboardFocus(false), keep the hotkey); a button shown only on
+  some pages breaks the Tab chain: keep it visible on all pages or handle its Tab
+  neighbours explicitly (LR-608, LJuno-116 TEST85).
 
 ### FOC-07
 **Focusable element hidden from screen readers.** Critical. Script.
@@ -262,6 +295,26 @@ every area first.
 - Fix: one model for the whole plugin (keyboard-model.md): navigation separate from
   editing, Escape always goes one level up, same keys for the same actions.
 
+### KEY-13
+**Arrow on a button moves focus into REAPER.** Major. Manual.
+- Hears: after Right or Down on a plugin button, REAPER's FX list or a track.
+- Cause: a button does not use arrows; the unconsumed key reaches REAPER, which uses it
+  for its own navigation.
+- Fix: in the editor's fallback branch consume plain arrows (no Alt, no Ctrl) when the
+  source is a juce::Button; specific and modal handlers stay above it (LR-608 commit
+  81efb2b, LJuno-116 0658d82). ActionOverlay consumes arrows itself.
+
+### KEY-14
+**Selection of a single item ignored.** Major. Manual.
+- Hears: Ctrl+C, Ctrl+X or Delete act on the cursor row instead of the one item the user
+  explicitly selected (or do nothing).
+- Cause: code treats the selection as active only when it has more than one item.
+- Fix: any non-empty explicit selection wins, otherwise the focused row. Speech:
+  Shift+Space says "Selected P2, 12 of 64" / "Deselected ..."; returning to a selected
+  row says "Selected" again; Tab out says "1 selected". Do not put selection on
+  Ctrl+Space (conflicts with Space). A key that clears the selection says "All steps
+  deselected" and keeps focus (LJuno-116 TEST103 to TEST106, LB-303).
+
 ## CTL: controls and names
 
 ### CTL-01
@@ -295,6 +348,8 @@ every area first.
 - Fix: setReadOnly(true) + setCaretVisible(true); arrows, Home/End, Page keys stay in
   the field; Tab moves focus (setTabKeyUsedAsCharacter(false)); Ctrl+A and Ctrl+C work
   (LSampler-24 TEST159).
+- Only for text meant to be read. A navigation element with a caret makes NVDA read
+  characters on every arrow at an edge (LReaParams TEST11): no caret there.
 
 ### CTL-06
 **Graphics exposed, or information only graphical.** Major. Manual, uia_inspect.ps1.
@@ -354,6 +409,11 @@ every area first.
 - Fix: string IDs independent of UI, language and order; new parameters only at the
   end; never reuse or re-range an ID; check the 31-bit hash (VST3 and CLAP) for
   collisions; freeze a manifest.
+- Multi-slot plugins: "at the end" means after ALL parameters of ALL slots registered
+  so far, one frozen batch per release, never at the end of each slot; guard the batch
+  boundary with a static_assert (LSampler-24 TEST160, TEST161: legacyParameterCount).
+  When a guard script legitimately changes, update it in the same commit, or CI blocks
+  the build (TEST160.1).
 
 ### PAR-02
 **Host parameters unreadable.** Major. Manual (REAPER parameter list or OSARA).
@@ -435,6 +495,16 @@ every area first.
 **UI-only state saved in presets or projects.** Minor. Manual.
 - Fix: cursor positions, preview modes and pages live in processor memory or user
   settings, not in the plugin state (unless the user asks).
+- Seen in: LB-303 TEST2.4.5 moved editor memory to the processor; LR-608 still stores
+  UI position in the parameter state.
+
+### RT-09
+**resized() before the children exist.** Critical. Script.
+- Hears: REAPER crashes when the plugin window opens.
+- Cause: setResizable()/setResizeLimits() (or setSize()) in the editor constructor
+  trigger resized() at once, while child components are still null.
+- Fix: create and add all children first, then setResizable, setResizeLimits, setSize;
+  null checks in resized() (LB-303 TEST1.2).
 
 ## BLD: build
 

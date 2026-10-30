@@ -50,6 +50,12 @@ What to test:
   forbidden IDs (or `a11y_audit.py --param-ids manifest.json`).
 - Audio regression when DSP was touched: bit-exact comparison with a frozen reference
   render (LSampler-24 keeps the TEST59 copy with SHA-256).
+- Help and version guard (LSampler-24 TEST162): the version and date in About match
+  CMake's VERSION (so VST3 metadata agrees); the help exists for every language with
+  utf-8 and mentions every new control and shortcut; no unclosed tags; no names of other
+  projects copied in.
+- Update a guard script in the same commit as a deliberate change it protects, or CI
+  blocks the build (TEST160.1).
 
 ## 3. Accessibility tree check (Windows)
 
@@ -159,6 +165,10 @@ expected phrase; NVDA's Speech Viewer shows exactly what was said.
 15. Save, close and reopen the project: values and automation intact.
 16. Shift+F10 on every control that has a right-click menu.
 17. Every dialog: first focus, Enter, Escape, no double reading.
+18. Entering the plugin window: its name is spoken once (SPK-12).
+19. Arrows on every button: focus stays in the plugin (KEY-13).
+20. Hotkeys that change values while focus is in a list or field: the new value is
+    spoken once (SPK-03).
 
 ## 7. Iteration note
 

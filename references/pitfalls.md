@@ -28,6 +28,7 @@ Ask the user (blind users can do all of this with the keyboard):
 - **Silence after closing a screen, a dialog or a menu:** FOC-03, FOC-02, SPK-02.
 - **Silence on one element while others speak:** FOC-07, CTL-01, CTL-03, FOC-05.
 - **Results (loaded, saved, errors) never spoken:** SPK-05, SPK-02, SPK-10, SPK-11.
+- **A hotkey changes a value but nothing is spoken:** SPK-03 (focus not on the slider).
 - **Messages spoken with NVDA, silent with JAWS:** SPK-11.
 - **Silent after switching page or mode, old elements still read:** FOC-09, FOC-02.
 
@@ -35,6 +36,7 @@ Ask the user (blind users can do all of this with the keyboard):
 
 - **A different Windows voice (like Narrator) speaks, NVDA silent:** SPK-01.
 - **Phrase spoken twice, or cut off:** SPK-03, SPK-10, DLG-02.
+- **Plugin name spoken twice when entering the window:** SPK-12.
 - **An old message is read again when returning to a button:** SPK-04.
 - **Slider read as a number or percent without units:** CTL-02.
 - **Garbage characters:** SPK-08.
@@ -55,11 +57,15 @@ Ask the user (blind users can do all of this with the keyboard):
 - **Some feature works only with the mouse:** KEY-03, CTL-03.
 - **A key acts twice:** KEY-11.
 - **Menu visible but keys and NVDA stay in REAPER:** DLG-05.
-- **Tab skips a button or escapes a dialog:** FOC-06.
+- **Tab skips a button or escapes a dialog; too many Tab stops:** FOC-06.
+- **An arrow on a button jumps to REAPER's FX list or a track:** KEY-13.
+- **Copy or delete ignores the one selected item:** KEY-14.
+- **NVDA says the grid is focused but arrows still move a closed list:** FOC-03.
 - **Cannot read an About or help text by line:** CTL-05.
 
 ## Stability
 
+- **REAPER crashes when the plugin window opens:** RT-09.
 - **REAPER crashes on Escape or when closing a screen:** RT-03, RT-04, RT-02.
 - **Crash when closing the plugin window during an operation:** RT-02, RT-06.
 - **REAPER and NVDA freeze for seconds when saving or closing:** PAR-07, RT-07.

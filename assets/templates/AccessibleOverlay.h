@@ -274,6 +274,12 @@ public:
             press();
             return true;
         }
+        // A button has no use for plain arrows, but REAPER does: an unconsumed arrow
+        // moves focus out of the plugin into REAPER's own UI (KEY-13, LR-608).
+        using KP = juce::KeyPress;
+        for (auto arrow : { KP::leftKey, KP::rightKey, KP::upKey, KP::downKey })
+            if (is (key, arrow) || is (key, arrow, false, false, true))
+                return true;
         return false;
     }
 

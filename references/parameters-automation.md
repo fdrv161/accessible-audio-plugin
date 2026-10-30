@@ -17,7 +17,9 @@ as the editor.
 - Every parameter has a string ID independent of UI selection, language, visibility,
   loaded files and grid order. LSampler-24 scheme: `global_<key>`, `slot01_<key>`,
   `slot01_loop03_<key>`, `slot01_slice_<key>`, `slot01_sample05_velocity_low`.
-- New parameters only at the END of the registration list. Never insert, reorder,
+- New parameters only at the END of the registration list. In multi-slot plugins that
+  means after all parameters of all slots, as one frozen batch per release
+  (LSampler-24 TEST160/TEST161, guarded by static_assert on legacyParameterCount). Never insert, reorder,
   delete, reuse an old ID, or change meaning or range: old projects would lose their
   automation. If a range must change, migrate stored state and warn the user (TEST145
   moved Decay from percent to ms with a schema version).

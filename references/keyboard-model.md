@@ -48,7 +48,10 @@ In Value:
 - Up/Down: value +/- step; Left/Right: step multiplier; Page Up/Down: coarse;
   Home/End: maximum/minimum. Alt variants work the same.
 - Tab: exact entry field (TextEditor accepting "-0123456789."). Enter applies and
-  returns to Grid; Escape cancels.
+  returns to Grid; Escape cancels. The temporary field must release focus explicitly on
+  Enter, Escape AND forward Tab; otherwise keyboard and accessibility focus stay
+  undecided between the field and the Value slider and the Tab cycle stops (LJuno-116,
+  LR-608).
 - Enter or Shift+Tab: back to Grid. Escape: Grid.
 
 AccessibleParameterList.h implements a simplified version of this model.
@@ -99,9 +102,14 @@ TextValueSlider.h and ParameterOverlay implement this model.
 - Page switcher alternative (ToneTrace): one Tab stop (roving focus: only the selected
   page button is focusable), Left/Right change the page, Ctrl+Tab/Ctrl+Shift+Tab from
   anywhere.
-- Screens with selection: Shift+arrows range, Shift+Space toggle item, Ctrl+Delete clear
-  selection, Ctrl+C/V copy/paste, Ctrl+Z/Y undo/redo (inside editors with their own
-  history only).
+- Screens with selection: Shift+arrows range, Shift+Space toggle item, Ctrl+Delete (or
+  Delete, if nothing else uses it) clear selection, Ctrl+C/V copy/paste, Ctrl+Z/Y
+  undo/redo (inside editors with their own history only). One explicitly selected item
+  counts as a selection (KEY-14). Group edits are relative: Up/Down keep the
+  differences between selected values (LJuno-116 TEST105).
+- One extra close key for every overlay (browser, save, About), for example Alt+C, besides
+  Escape; a browser consumes every key except its letter search until it closes (LR-608).
+- Arrows on plain buttons are consumed by the plugin, never passed to REAPER (KEY-13).
 - Read-only text (About, properties): arrows, Home/End, Page keys move inside the text,
   Ctrl+A selects all, Ctrl+C copies (TEST159).
 
@@ -131,6 +139,9 @@ TextValueSlider.h and ParameterOverlay implement this model.
   saves or undoes the project); inside editors with their own history use them.
 - F1 in REAPER opens REAPER help: a plugin's modal screen may take it.
 - Alt+F4 and Alt+Tab are never consumed (KEY-08).
+- REAPER extensions (not plugins) sometimes hook REAPER's message queue to stop a key from
+  running twice (LReaParams: Ctrl+Space). Never do this from a plugin; it explains why
+  "Send all keyboard input to plug-in" exists.
 
 ## 8. JUCE key quirks
 

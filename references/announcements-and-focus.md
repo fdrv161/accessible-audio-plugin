@@ -48,6 +48,18 @@ uses it there. JUCE has no screen reader support on Linux.
 (`getNativeImplementation`), the older approach: silent when that component is hidden or
 not accessible, and it relies on JUCE internals (SPK-02).
 
+**Variants seen in practice (not verified):**
+- LR-608 uses a second activity id and NotificationProcessing_MostRecent for a fast stream
+  of short messages (MIDI-note navigation), and ImportantMostRecent for normal ones, so a
+  stream does not merge with or push out important messages. Untested which difference
+  NVDA really makes.
+- **Speech through OSARA.** OSARA exports `osara_outputMessage(const char*)` (and
+  `osara_isShortcutHelpEnabled`) through the REAPER API; LReaParams, a REAPER extension,
+  speaks with it on the main thread. A VST3 plugin that already gets REAPER's
+  `getReaperApi` (parameters-automation.md section 8) could try
+  `getReaperApi("osara_outputMessage")`: speech would follow the user's OSARA settings.
+  Never tested from a plugin; keep UIA as the default and treat this as an experiment.
+
 ## 2. Title, description, help
 
 - **title** (`setTitle`, or `getTitle()` in a custom handler): what NVDA calls the
@@ -68,6 +80,16 @@ the title on a timer. Give the component its own AccessibilityHandler whose
 `getTitle()` computes the text on every request (AccessibleListCell,
 AccessibleParameterList). NVDA+Up Arrow then always reads the current value, with no
 extra events.
+
+### Entry context, then row reading
+
+LJuno-116, LB-303 and LR-608 give an element a detailed title and description for a
+moment when it receives focus ("Value. Cutoff", "Alt+V"), so NVDA announces where the
+user is and how to come back; 150 to 220 ms later they shrink to the short row, so
+navigation and NVDA+Up Arrow say only the useful part. This is the one allowed
+exception to "do not change titles while navigating": only on focus entry, never with
+messages, and always verified by ear (timers make it fragile). Keep shortcuts in the
+description of the area's entry point, not repeated on every element (LR-608).
 
 ### Slider values
 
@@ -150,6 +172,9 @@ Rules:
   (KEY-07).
 - **"Send all keyboard input to plug-in"** (REAPER FX window option) helps when REAPER
   still grabs keys; mention it in the plugin help.
+- **NVDA+T** reads the title of the active window, which is REAPER's FX window, not the
+  plugin screen. Do not rely on it to tell the user where they are; use a "where am I"
+  hotkey (keyboard-model.md section 4).
 
 ## 6. Rate and duplicates
 

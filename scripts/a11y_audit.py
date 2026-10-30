@@ -124,6 +124,9 @@ RULES: dict[str, Rule] = {
     "RT-06": Rule("warning", "LookAndFeel never reset",
         "setLookAndFeel(&x) without setLookAndFeel(nullptr): the LookAndFeel may be destroyed while components still use it (crash on close).",
         "Call setLookAndFeel(nullptr) in the destructor before the LookAndFeel object is destroyed."),
+    "RT-09": Rule("warning", "Editor resized before its children exist",
+        "setResizable/setResizeLimits/setSize run in the editor constructor before some child components are created: they call resized() at once, which dereferences null children and crashes REAPER when the window opens (LB-303 TEST1.2).",
+        "Create and add all children first, then setResizable, setResizeLimits and setSize; add null checks in resized()."),
     "BLD-01": Rule("warning", "Editor does not ask for keyboard focus",
         "EDITOR_WANTS_KEYBOARD_FOCUS (CMake) / pluginEditorRequiresKeys (Projucer) is not set: the plugin window may never receive keys in the DAW.",
         "CMake: juce_add_plugin(... EDITOR_WANTS_KEYBOARD_FOCUS TRUE). Projucer: tick 'Plugin Editor Requires Keyboard Focus'."),
@@ -407,6 +410,14 @@ class FileChecker:
     def body(self, f: Function) -> str:
         return self.code[f.body_start:f.body_end]
 
+    def enclosing(self, index: int):
+        """Innermost function whose body contains index, or None."""
+        best = None
+        for f in self.functions:
+            if f.body_start <= index <= f.body_end and (best is None or f.body_start > best.body_start):
+                best = f
+        return best
+
     def functions_named(self, pattern: str):
         return [f for f in self.functions if re.fullmatch(pattern, f.name)]
 
@@ -425,8 +436,12 @@ class FileChecker:
                 self.add("SPK-01", m.start())
 
         # SPK-02 notification raised from a JUCE element provider
+        # Only where it feeds a UIA call: a mere "is the native element ready?" check is fine.
         for m in re.finditer(r"\bgetNativeImplementation\s*\(", code):
-            self.add("SPK-02", m.start())
+            f = self.enclosing(m.start())
+            scope = self.body(f) if f else code
+            if re.search(r"\bUiaRaise\w*\s*\(|\bQueryInterface\s*\(|IRawElementProviderSimple", scope):
+                self.add("SPK-02", m.start())
 
         # SPK-03 titleChanged events; focus move + announcement in one function
         for m in re.finditer(r"notifyAccessibilityEvent\s*\(\s*(juce::)?AccessibilityEvent::titleChanged", code):
@@ -445,9 +460,11 @@ class FileChecker:
             if m.group(1) == "Title" and m.group(2) in ("text",):
                 continue
             self.add("SPK-04", m.start())
+        # Second check only in announcing helpers: a constructor that also announces
+        # may legitimately set a constant description (About text).
         for f in self.functions:
             body = self.body(f)
-            if re.search(ANNOUNCE_CALL, body):
+            if re.search(r"announce|speak|say|message|notif|status", f.name, re.IGNORECASE) and re.search(ANNOUNCE_CALL, body):
                 for m in re.finditer(r"\bset(Description|HelpText)\s*\(\s*(?!\)|\{\s*\}|juce::String\s*\(\s*\)|\")[A-Za-z_]", body):
                     already = any(x.rule == "SPK-04" and x.line == line_of(code, f.body_start + m.start()) for x in self.out)
                     if not already:
@@ -498,6 +515,8 @@ class FileChecker:
         for name, start, end, bases, keyword in self.classes:
             if not re.search(MODAL_CLASS, name) or re.search(r"\bModalKeySurface\b", bases):
                 continue
+            if re.search(r"\b(TextEditor|ListBox|Label|\w*Button|ComboBox|Slider)\b", bases):
+                continue  # a widget subclass (About text, browser list), not a screen
             class_code = code[start:end]
             if re.search(r"\bkeyPressed\s*\(", class_code) and not re.search(r"\bkeyStateChanged\s*\(", comp):
                 self.add("KEY-02", keyword)
@@ -574,9 +593,15 @@ class FileChecker:
             self.add("DLG-02", m.start())
 
         # PAR-03 value without gesture
-        m = re.search(r"\bsetValueNotifyingHost\s*\(", code)
-        if m and not re.search(r"\bbeginChangeGesture\s*\(|\bsetByUser\s*\(", comp):
-            self.add("PAR-03", m.start())
+        # Bulk loads (presets, engine banks, resets) must not be gestures: skip them.
+        if not re.search(r"\bbeginChangeGesture\s*\(|\bsetByUser\s*\(", comp):
+            for m in re.finditer(r"\bsetValueNotifyingHost\s*\(", code):
+                f = self.enclosing(m.start())
+                if f and (re.match(r"(load|reset|restore|apply|init|recall|setState|setCurrentProgram)", f.name, re.IGNORECASE)
+                          or "ScopedValueSetter" in self.body(f)):
+                    continue
+                self.add("PAR-03", m.start())
+                break
 
         # PAR-07 heavy state calls
         for f in self.functions_named(r"getStateInformation|setStateInformation|getCurrentProgramStateInformation|setCurrentProgramStateInformation"):
@@ -635,6 +660,24 @@ class FileChecker:
         m = re.search(r"\bsetLookAndFeel\s*\(\s*&|\bsetDefaultLookAndFeel\s*\(\s*&", code)
         if m and not re.search(r"\bset(Default)?LookAndFeel\s*\(\s*nullptr", comp):
             self.add("RT-06", m.start())
+
+        # RT-09 editor resized before its children exist (LB-303 TEST1.2)
+        for f in self.functions:
+            if not self.is_constructor(f) or not ("Editor" in f.qualified or "AudioProcessorEditor" in comp):
+                continue
+            body = self.body(f)
+            lambdas = lambda_ranges(body, 0, len(body))
+            sizing = [s for s in re.finditer(r"\bset(Resizable|ResizeLimits|Size)\s*\(", body) if not inside(s.start(), lambdas)]
+            if not sizing:
+                continue
+            # Objects created after the first sizing call that resized() actually uses.
+            resized = "".join(self.body(r) for r in self.functions_named(r"resized"))
+            late = [c.group(1) or c.group(2) for c in re.finditer(r"(\w+)\s*=\s*(?:std::make_unique\s*<|new\s+\w)|(\w+)\s*\.reset\s*\(\s*new\b", body)
+                    if not inside(c.start(), lambdas) and c.start() > sizing[0].start()]
+            used = [name for name in late if name and re.search(r"\b" + re.escape(name) + r"\b", resized)]
+            if used:
+                self.add("RT-09", f.body_start + sizing[0].start(),
+                         "Created after this call but used in resized(): " + ", ".join(sorted(set(used))[:5]) + ".")
 
         # PAR-08 IID macros (project-level facts collected here)
         for m in re.finditer(r"\bDEF_CLASS_IID\s*\(\s*(\w+)\s*\)", code):

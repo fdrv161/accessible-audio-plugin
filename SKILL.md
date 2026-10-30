@@ -123,7 +123,7 @@ to listen to.
 
 Built for JUCE (bridges to UI Automation on Windows and NSAccessibility on macOS). For
 WebView editors and frameworks without screen-reader support see ui-patterns.md
-section 15. Never promise accessibility a framework cannot give.
+section 16. Never promise accessibility a framework cannot give.
 
 ## Templates (assets/templates/)
 
@@ -154,7 +154,7 @@ compiler here): build them in the project and fix small differences for its JUCE
 
 ## Scripts (scripts/)
 
-- `a11y_audit.py`: static audit of C++ sources, CMakeLists.txt and .jucer. 32 rules with
+- `a11y_audit.py`: static audit of C++ sources, CMakeLists.txt and .jucer. 33 rules with
   defect IDs, JUCE version detection, parameter ID and hash collision check
   (`--param-ids`), `--format json`, `--list-rules`, `--skip`/`--only`, suppression comments
   (`// a11y-ignore: RT-02 reason`). Exit 0 no errors, 1 errors, 2 bad arguments. Plain text

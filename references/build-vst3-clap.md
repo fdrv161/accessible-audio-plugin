@@ -1,7 +1,7 @@
 # Building VST3 and CLAP (CMake or Projucer + JUCE)
 
 Contents: 1. CMake project. 2. Projucer project. 3. CLAP. 4. GitHub Actions.
-5. Local build on Windows. 6. After the build.
+5. Local build on Windows. 6. Installer. 7. After the build.
 
 Version facts below were checked in October 2026. Re-check them (SKILL.md, "Facts that
 expire") before relying on them.
@@ -163,7 +163,19 @@ cmake --build build --config Release
 
 Install tools only with the user's permission.
 
-## 6. After the build
+## 6. Installer
+
+An installer is the first thing a user meets and is often silent (LReaParams TEST61.11,
+TEST61.12, NSIS MUI2):
+- language page first, so all buttons speak that language;
+- no extra OK message boxes; installation log visible; a Finish page with a Finish
+  button;
+- detect paths (VST3 folder, REAPER resource folder from reaper.ini) and warn if a path
+  looks wrong; a failed write never deletes existing data;
+- test install, update, uninstall and reinstall with NVDA.
+A ZIP with a plain-text readme is an accessible alternative.
+
+## 7. After the build
 
 - The plugin opens in REAPER (VST3 and CLAP); NVDA names the first element.
 - scripts/uia_inspect.ps1 -Mode Tree on the open plugin window: no unnamed focusable

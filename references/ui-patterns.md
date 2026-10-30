@@ -4,7 +4,8 @@ Contents: 1. Virtual list cell. 2. Parameter grid. 3. Individual controls.
 4. Retrofitting an existing custom GUI. 5. File browser. 6. Properties and read-only
 text. 7. Dialogs. 8. Popup menus. 9. Long operations. 10. Visual displays.
 11. Help and About. 12. Page switcher. 13. Preview modes. 14. Accessibility settings.
-15. WebView editors and other frameworks.
+15. Small patterns (ignored root, MIDI navigation, Enter toggle). 16. WebView editors and
+other frameworks.
 
 ## 1. Virtual list cell
 
@@ -214,7 +215,24 @@ focus moves after actions. If your plugin needs such options:
 - store them in user settings, not in presets;
 - default for a plugin made for blind users: everything on.
 
-## 15. WebView editors and other frameworks
+## 15. Small patterns from LJuno-116, LB-303, LR-608
+
+- **Editor root not announced:** the editor returns `createIgnoredAccessibilityHandler
+  (*this)` so REAPER's window name is not read twice (SPK-12).
+- **MIDI as navigation (LR-608, Alt+M):** in this mode a played note selects the slot it
+  is mapped to and speaks it ("Layer 2. MIDI Note 36. Slot, Kick"); the same note again
+  cycles through layers. Off by default and announced ("MIDI keyboard editing on. Play a
+  MIDI key"); notes played before switching on are ignored (remember the last event
+  number when enabling); inactive while a browser or dialog is open. The audio thread
+  only stores the last event number in an atomic (release/acquire); the editor timer
+  compares it and does the UI work.
+- **Enter toggles with memory (step editors):** Enter switches between a special value and
+  the previous value of that step (length 37 to legato 101 and back; note to rest and
+  back; velocity to 127 and back). The memory belongs to the step, is copied with it,
+  takes part in undo and is saved; speak the new value.
+- **Duplicate buttons:** buttons that only repeat a hotkey get no Tab stop (FOC-06).
+
+## 16. WebView editors and other frameworks
 
 - **JUCE 8 WebView UIs** (WebBrowserComponent with WebView2 on Windows): accessibility
   comes from the HTML (native buttons, labels, headings, aria-live), not from JUCE
