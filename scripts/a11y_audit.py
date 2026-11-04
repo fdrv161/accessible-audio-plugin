@@ -87,7 +87,13 @@ RULES: dict[str, Rule] = {
         "setCaretVisible(true) on read-only TextEditors and keep arrows, Home/End, Page Up/Down inside the field."),
     "CTL-07": Rule("warning", "Toggle state never reported",
         "A custom handler uses a toggle/radio role but never reports a checked state: the screen reader always says 'not checked'.",
-        "Override getCurrentState(): withCheckable(), plus withChecked() when on; raise valueChanged after a change."),
+        "Override getCurrentState(): withCheckable(), plus withChecked() when on; after a change raise valueChanged and call a11y::notifyToggleChanged."),
+    "CTL-09": Rule("warning", "Stock toggle button read as 'read only'",
+        "JUCE's handler for toggleable buttons has a read-only 'On'/'Off' value: NVDA says 'read only' on every check box, and below JUCE 9.0.2 nothing after Space.",
+        "Use a11y::AccessibleToggleButton or AccessibleTextToggle (template AccessibleToggleButton.h), and remove any announce of the same state."),
+    "CTL-10": Rule("warning", "Viewport is an unnamed Tab stop",
+        "juce::Viewport wants keyboard focus by default: NVDA says 'unknown' between controls.",
+        "viewport.setWantsKeyboardFocus(false), hide its scroll bars with setAccessible(false), scroll the focused child into view. With nothing focusable inside, use a read-only TextEditor or give the viewport a title."),
     "DLG-01": Rule("warning", "Synchronous modal dialog or menu",
         "A synchronous modal loop in a plugin (runModalLoop, showMessageBox, PopupMenu::show, FileChooser::browseFor...) can hang the host and breaks focus and speech.",
         "Use async APIs: AlertWindow::enterModalState with a callback, showMessageBoxAsync, PopupMenu::showMenuAsync, FileChooser::launchAsync."),
@@ -578,8 +584,36 @@ class FileChecker:
 
         # CTL-07 toggle role without checked state
         m = re.search(r"AccessibilityRole::(toggleButton|radioButton)", code)
-        if m and re.search(r"AccessibilityHandler\s*\(|public\s+(juce::)?AccessibilityHandler", code) and "withChecked" not in comp:
-            self.add("CTL-07", m.start())
+        if m and re.search(r"AccessibilityHandler\s*\(|public\s+(juce::)?AccessibilityHandler", code):
+            version = self.project.juce_version
+            if "withChecked" not in comp:
+                self.add("CTL-07", m.start())
+            # The detected version has no patch number, so 9.0.0 and 9.0.1 are not caught here.
+            elif version and version < (9, 0) and "notifyToggleChanged" not in comp:
+                self.add("CTL-07", m.start(), "JUCE below 9.0.2: valueChanged raises no toggle event, Space stays silent.")
+
+        # CTL-09 stock toggleable buttons
+        stock = list(re.finditer(r"\b(?:juce::)?ToggleButton\s+\w+\s*[;{(=\[,]|(?<!AccessibleToggle)<\s*(?:juce::)?ToggleButton\s*>"
+                                 r"|\bnew\s+(?:juce::)?ToggleButton\b", code))
+        if stock:
+            self.add("CTL-09", stock[0].start(), f"{len(stock)} stock ToggleButton uses in this file." if len(stock) > 1 else "")
+        has_handler = re.search(r"\bcreateAccessibilityHandler\s*\(", comp)
+        m = re.search(r"public\s+(?:juce::)?ToggleButton\b", code)
+        if m and not has_handler:
+            self.add("CTL-09", m.start(), "Subclass without its own createAccessibilityHandler.")
+        m = re.search(r"\bsetClickingTogglesState\s*\(\s*true\s*\)", code)
+        if m and not has_handler and not re.search(r"\bAccessible\w*Toggle\w*\b", comp):
+            self.add("CTL-09", m.start(), "A toggling button has the same handler.", "info")
+
+        # CTL-10 Viewport that keeps the focus JUCE gives it
+        # A viewport with a title is a deliberate Tab stop (text to scroll with the keyboard).
+        for m in re.finditer(r"\b(?:juce::)?Viewport\s+(\w+)\s*[;{(=]|<\s*(?:juce::)?Viewport\s*>\s*(\w+)", code):
+            name = m.group(1) or m.group(2)
+            if not re.search(rf"\b{name}\s*(?:\.|->)\s*(?:setWantsKeyboardFocus\s*\(\s*false|setTitle\s*\()", comp):
+                self.add("CTL-10", m.start())
+        m = re.search(r"public\s+(?:juce::)?Viewport\b", code)
+        if m and not re.search(r"\bsetWantsKeyboardFocus\s*\(\s*false|\bsetTitle\s*\(", comp):
+            self.add("CTL-10", m.start())
 
         # DLG-01 synchronous dialogs and menus
         sync = (r"\brunModalLoop\s*\(|\bshowMessageBox\s*\(|\bshowModalDialog\s*\(|\bbrowseFor(FileToOpen|FileToSave|Directory|MultipleFilesToOpen)\s*\("

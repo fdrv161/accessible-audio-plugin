@@ -43,7 +43,10 @@ Ask the user (blind users can do all of this with the keyboard):
 - **Too much talking (automation, meters, progress):** SPK-09.
 - **Two elements sound the same:** CTL-04.
 - **"Button" or "unknown" with no name:** CTL-01.
+- **"Unknown" while tabbing through a scrolling page:** CTL-10.
 - **Toggle always "not checked":** CTL-07.
+- **"Read only" on check boxes:** CTL-09.
+- **Nothing after Space on a check box:** CTL-07, CTL-09.
 - **Menu announced only as "menu":** DLG-04.
 
 ## Keyboard

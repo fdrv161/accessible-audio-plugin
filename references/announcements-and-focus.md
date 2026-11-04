@@ -13,7 +13,11 @@ use only one per event.
 2. **Value or state change of the focused element.** A JUCE Slider, ToggleButton,
    ComboBox, or a custom handler that raises
    `notifyAccessibilityEvent(AccessibilityEvent::valueChanged)`. The screen reader reads
-   the new value (or "checked") by itself.
+   the new value (or "checked") by itself. For a check box prefer this native event to a
+   spoken message: it is one channel, it uses the screen reader's language and it reaches
+   braille. With JUCE below 9.0.2 on Windows valueChanged does not raise it: add
+   `a11y::notifyToggleChanged` (CTL-07), and use `AccessibleToggleButton.h` against the
+   "read only" of stock check boxes (CTL-09).
 3. **Explicit announcement.** For what no focus or value change shows: results
    ("Bank loaded"), modes ("Preview On"), rows of a virtual list cell, errors.
 
@@ -46,7 +50,8 @@ uses it there. JUCE has no screen reader support on Linux.
 
 **Avoid:** raising the notification from a JUCE component's own provider
 (`getNativeImplementation`), the older approach: silent when that component is hidden or
-not accessible, and it relies on JUCE internals (SPK-02).
+not accessible, and it relies on JUCE internals (SPK-02). The only exception is the
+toggle state event of `a11y::notifyToggleChanged`, needed with old JUCE only.
 
 **Variants seen in practice (not verified):**
 - LR-608 uses a second activity id and NotificationProcessing_MostRecent for a fast stream

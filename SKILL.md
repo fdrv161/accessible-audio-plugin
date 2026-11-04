@@ -21,8 +21,8 @@ hears short useful speech, never loses focus, and never triggers DAW actions by 
 
 Sources of this skill: LSampler-24 (JUCE sampler, 159 iterations with an NVDA user in
 REAPER: the reference behaviour), ToneTrace (EQ, VST3 + CLAP), Surge XT (overlays,
-announcement window, control groups) and OSARA (REAPER's screen-reader extension:
-UIA notifications, JAWS fallback).
+announcement window, control groups), OSARA (REAPER's screen-reader extension:
+UIA notifications, JAWS fallback) and OpenTune (check boxes, viewports).
 
 ## Ground rules
 
@@ -132,7 +132,8 @@ Copy the helpers together with any template that includes them: `A11yKeys.h`,
 
 - `ScreenReaderAnnouncer.h/.cpp`: `a11y::announce` and `a11y::Announcer` (delayed queue,
   latest-wins, only-if-changed). UIA notification window on Windows (NVDA, Narrator),
-  MSAA fallback for JAWS/Dolphin, VoiceOver on macOS.
+  MSAA fallback for JAWS/Dolphin, VoiceOver on macOS. Also `a11y::notifyToggleChanged`:
+  the toggle state event that JUCE below 9.0.2 does not raise.
 - `A11yKeys.h`: exact modifier matching, Shift+F10 / Applications key, letter-search
   character, search helper.
 - `A11yParameters.h`: value text with units, sensible key steps (no inaudible
@@ -144,6 +145,8 @@ Copy the helpers together with any template that includes them: `A11yKeys.h`,
 - `AccessibleOverlay.h`: `ParameterOverlay` and `ActionOverlay`, transparent focusable
   overlays over custom-drawn knobs and buttons (retrofit without touching the GUI).
 - `TextValueSlider.h`: slider read as "+3 dB" by every screen reader.
+- `AccessibleToggleButton.h`: check box and toggling TextButton without NVDA's "read only",
+  state spoken after Space.
 - `ModalKeySurface.h`: base for modal screens: consumes all keys, Escape closes
   asynchronously, focus returns.
 - `AccessibleDialog.h`: `askForText` and `confirm` AlertWindows without double reading
@@ -154,7 +157,7 @@ compiler here): build them in the project and fix small differences for its JUCE
 
 ## Scripts (scripts/)
 
-- `a11y_audit.py`: static audit of C++ sources, CMakeLists.txt and .jucer. 33 rules with
+- `a11y_audit.py`: static audit of C++ sources, CMakeLists.txt and .jucer. 35 rules with
   defect IDs, JUCE version detection, parameter ID and hash collision check
   (`--param-ids`), `--format json`, `--list-rules`, `--skip`/`--only`, suppression comments
   (`// a11y-ignore: RT-02 reason`). Exit 0 no errors, 1 errors, 2 bad arguments. Plain text
@@ -186,12 +189,18 @@ compiler here): build them in the project and fix small differences for its JUCE
 
 ## Facts that expire
 
-Checked in October 2026. Re-check when much time has passed or before a release:
+Checked in October and November 2026. Re-check when much time has passed or before a
+release:
 - JUCE `postAnnouncement` on Windows uses SAPI: JUCE repo,
   `modules/juce_gui_basics/native/accessibility/juce_Accessibility_windows.cpp`, search
   `postAnnouncement`.
-- No native CLAP in JUCE (latest tag 9.0.4, 12 October 2026): `docs/CMake API.md`, the
+- No native CLAP in JUCE (latest tag 9.0.5, 2 November 2026): `docs/CMake API.md`, the
   FORMATS list; tags at github.com/juce-framework/JUCE/tags.
+- valueChanged raises the toggle state event on Windows from JUCE 9.0.2: same file, search
+  `isCheckable`. If it reaches a new 8.x tag, change the version check in
+  `notifyToggleChanged`.
+- Stock toggle buttons have a read-only "On"/"Off" value (through 9.0.5):
+  `modules/juce_gui_basics/detail/juce_ButtonAccessibilityHandler.h`, `isReadOnly`.
 - clap-juce-extensions officially lists JUCE 6 to 8: its README and recent commits.
 - NVDA prefers the UIA Value text over RangeValue, and reads UIA notifications only from
   the focused application: nvaccess/nvda, `source/NVDAObjects/UIA/__init__.py`

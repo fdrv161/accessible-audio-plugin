@@ -30,6 +30,16 @@ enum class Speech
 bool announce (juce::Component& componentInEditor, const juce::String& text,
                Speech mode = Speech::interrupt);
 
+// Tell the screen reader that a check box changed, so it says "checked" or "not checked"
+// itself, in its own language and on braille. Call it after every change made by the
+// user, next to notifyAccessibilityEvent (valueChanged), and never add a11y::announce for
+// the same change (SPK-03). `toggle` is the check box itself: the event must come from
+// the focused element, or NVDA ignores it.
+// It does something only with JUCE below 9.0.2 on Windows, where valueChanged raises no
+// toggle event (CTL-07). Newer JUCE and macOS report the change by themselves, so the
+// call compiles to nothing there and the state is not reported twice.
+void notifyToggleChanged (juce::Component& toggle, bool checked);
+
 // Timed announcements. Keep one per editor (member of the editor class).
 //  - say():       results of actions ("Bank loaded", errors). Queued and spoken after a
 //                 short delay, so that the speech for a focus change caused by the same

@@ -169,6 +169,10 @@ expected phrase; NVDA's Speech Viewer shows exactly what was said.
 19. Arrows on every button: focus stays in the plugin (KEY-13).
 20. Hotkeys that change values while focus is in a list or field: the new value is
     spoken once (SPK-03).
+21. Every check box: no "read only"; Space says "checked" or "not checked" once (CTL-07,
+    CTL-09).
+22. Tab through every scrolling page: no "unknown", each control scrolls into view
+    (CTL-10).
 
 ## 7. Iteration note
 
@@ -218,7 +222,8 @@ The fastest exact description of one element, as NVDA itself understands it.
 - Read these fields first:
   - `name`: empty means CTL-01; an old message here means SPK-04 (title);
   - `role` and `states`: unexpected role, missing "focusable", "checked" never present
-    (CTL-07), "invisible" or "unavailable" on the focused element (FOC-02);
+    (CTL-07), READONLY on a check box (CTL-09), "invisible" or "unavailable" on the
+    focused element (FOC-02);
   - `value`: a bare number instead of "-3 dB" means CTL-02;
   - `description`: anything except the shortcut means SPK-04;
   - `windowClassName`: starts with `JUCE_` inside a JUCE editor; another class means

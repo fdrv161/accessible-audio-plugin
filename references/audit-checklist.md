@@ -37,6 +37,8 @@ every area first.
   setAccessible(false) source gives no provider or one NVDA ignores.
 - Fix: the hidden notification window of ScreenReaderAnnouncer.cpp (OSARA and
   Surge XT technique). One call from anywhere, no choice of source element.
+- Exception: a toggle state event (a11y::notifyToggleChanged, CTL-07) is not a message and
+  must come from the check box itself, so it uses the provider, with a suppression comment.
 - Seen in: LSampler-24 announcer.
 
 ### SPK-03
@@ -358,13 +360,56 @@ every area first.
 
 ### CTL-07
 **Toggle state never reported.** Major. Script.
+- Hears: always "not checked", or nothing after Space.
 - Fix: in a custom handler override getCurrentState() with withCheckable() and
-  withChecked(); raise valueChanged after toggling (JUCE then sends the toggle-state
-  event). Surge XT hit this.
+  withChecked() (Surge XT hit this). After toggling raise valueChanged and call
+  a11y::notifyToggleChanged.
+- JUCE versions: on Windows valueChanged raises the toggle state event only from JUCE
+  9.0.2. All of 8.x (8.0.17-security too), 9.0.0 and 9.0.1 raise it only inside
+  UIAToggleProvider::Toggle(), that is for a toggle made through UI Automation; a toggle
+  from the keyboard or mouse stays silent. notifyToggleChanged closes this gap and compiles
+  to nothing on 9.0.2 and later.
 
 ### CTL-08
 **ComboBox without Home/End.** Minor. Manual.
 - Fix: handle Home/End (first/last option) in a ComboBox subclass or key listener.
+
+### CTL-09
+**Check box read as "read only", silent on Space.** Major. Script.
+- Hears: "check box, checked, read only" on every check box; with JUCE below 9.0.2 also
+  nothing after Space, or the new state only after moving away and back.
+- Cause: JUCE gives every toggleable button detail::ButtonAccessibilityHandler with a
+  text value "On"/"Off" and isReadOnly() = true (still so in 9.0.5). That adds a read-only
+  UIA ValuePattern next to the TogglePattern, and NVDA shows READONLY. The silence is
+  CTL-07.
+- Fix: templates/AccessibleToggleButton.h: `a11y::AccessibleToggleButton` for ToggleButton,
+  `a11y::AccessibleTextToggle` for a TextButton with setClickingTogglesState(true). Their
+  handler has no value interface, keeps the radio button role, and the screen reader
+  speaks the state itself, in its own language. Check the whole project: every toggleable
+  button has this handler.
+- Do not combine it with a11y::announce for the same click (SPK-03). If the plugin already
+  announces the state itself, keep one of the two. Removing the value interface also
+  removes the value change event, so check that speech is still there afterwards.
+- Verify: NVDA+F1 on the check box shows no READONLY and no ValuePattern (TogglePattern and
+  InvokePattern stay); Space says "checked" or "not checked" once; a button of a radio
+  group is still read as a radio button.
+- Seen in: OpenTune (JUCE 8.0.12) preferences and EQ popup; a second JUCE plugin kept
+  READONLY even though it already spoke the state.
+
+### CTL-10
+**Viewport is an unnamed Tab stop.** Major. Script.
+- Hears: "unknown" between controls when tabbing through a scrolling page or dialog.
+- Cause: juce::Viewport calls setWantsKeyboardFocus(true) in its constructor. NVDA gets a
+  focusable element with an empty name and role UNKNOWN, the size of the whole viewport.
+  ListBox and TreeView turn this off for their own viewports: only a bare Viewport has it.
+- Fix: viewport.setWantsKeyboardFocus(false), hide the scroll bars from accessibility
+  (getVerticalScrollBar().setAccessible(false)), and scroll the focused child into view in
+  focusOfChildComponentChanged of the parent.
+- Exception: with nothing focusable inside, that fix leaves no way to scroll from the
+  keyboard. Put text into a read-only TextEditor (CTL-05), or keep the focus and give the
+  viewport a title.
+- Verify: Tab goes round the dialog with no "unknown"; every control scrolls into view.
+- Seen in: OpenTune About dialog.
 
 ## DLG: dialogs and menus
 

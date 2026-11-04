@@ -3,7 +3,7 @@
 Contents: 1. CMake project. 2. Projucer project. 3. CLAP. 4. GitHub Actions.
 5. Local build on Windows. 6. Installer. 7. After the build.
 
-Version facts below were checked in October 2026. Re-check them (SKILL.md, "Facts that
+Version facts below were checked in November 2026. Re-check them (SKILL.md, "Facts that
 expire") before relying on them.
 
 ## 1. CMake project
@@ -20,7 +20,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 9.0.4          # pin a tag, never a branch; in an existing project keep its version
+    GIT_TAG 9.0.5          # pin a tag, never a branch; in an existing project keep its version
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(JUCE)
 
@@ -54,14 +54,15 @@ target_link_libraries(MyPlugin PRIVATE
 ```
 
 Notes:
-- **JUCE version.** New project: the latest 9.0.x tag (9.0.4, 12 October 2026). Existing
+- **JUCE version.** New project: the latest 9.0.x tag (9.0.5, 2 November 2026). Existing
   project: never change the JUCE version without the user's consent; an upgrade can
   break the build and behaviour. JUCE before 6.1 has no accessibility at all (BLD-02).
   From 8 to 9: `ThreadPool::addJob` takes only functions returning `void` or
   `ThreadPoolJob::JobStatus` (a lambda with `return true;` no longer compiles), and
   `Drawable` is no longer a `Component` (wrap it in `DrawableComponent`). The 9.x change
   lists mention no changes to the accessibility, keyboard or focus APIs; the rest is in
-  JUCE's BREAKING_CHANGES.md. JUCE 8.0.9 made disabled components reachable by
+  JUCE's BREAKING_CHANGES.md. One behaviour change: from 9.0.2 valueChanged raises the toggle
+  state event on Windows (CTL-07). JUCE 8.0.9 made disabled components reachable by
   accessibility navigation by default.
 - **UI Automation linking.** ScreenReaderAnnouncer.cpp loads the UIA functions from
   UIAutomationCore.dll at run time and links ole32/oleaut32/user32 through
@@ -86,7 +87,7 @@ Notes:
 
 ## 3. CLAP
 
-JUCE 9.0.4 still has no built-in CLAP format (`FORMATS` accepts Standalone, Unity, VST3,
+JUCE 9.0.5 still has no built-in CLAP format (`FORMATS` accepts Standalone, Unity, VST3,
 AU, AUv3, AAX, VST, LV2), although CLAP was announced for JUCE 9. The usual route is
 free-audio/clap-juce-extensions. Its README lists JUCE 6, 7 and 8; before using it with
 JUCE 9 check the repository's recent commits and issues, pin a known-good commit, and

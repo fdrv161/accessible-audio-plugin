@@ -27,6 +27,7 @@ namespace
 constexpr int notificationKindOther  = 4; // NotificationKind_Other
 constexpr int processingAll          = 2; // NotificationProcessing_All: queue after current speech
 constexpr int processingMostRecent   = 3; // NotificationProcessing_MostRecent: replaces pending ones
+constexpr int toggleStatePropertyId  = 30086; // UIA_ToggleToggleStatePropertyId
 
 // PROPID_ACC_NAME from oleacc.h, defined locally so no extra GUID library is needed.
 constexpr GUID propIdAccName { 0x608d3df8, 0x8128, 0x4aa7, { 0xa4, 0x28, 0xf5, 0x5e, 0x49, 0x26, 0x72, 0x91 } };
@@ -36,6 +37,7 @@ using ReturnProviderFn    = LRESULT (WINAPI*) (HWND, WPARAM, LPARAM, IRawElement
 using HostFromHwndFn      = HRESULT (WINAPI*) (HWND, IRawElementProviderSimple**);
 using ClientsListeningFn  = BOOL    (WINAPI*) ();
 using DisconnectFn        = HRESULT (WINAPI*) (IRawElementProviderSimple*);
+using RaisePropertyFn     = HRESULT (WINAPI*) (IRawElementProviderSimple*, int, VARIANT, VARIANT);
 
 // Loaded at run time, not linked: UiaRaiseNotificationEvent exists only on Windows 10
 // 1709+, and on older systems the plugin must stay silent rather than fail to load.
@@ -50,6 +52,7 @@ struct UiaApi
             hostFromHwnd   = reinterpret_cast<HostFromHwndFn>      (::GetProcAddress (dll, "UiaHostProviderFromHwnd"));
             listening      = reinterpret_cast<ClientsListeningFn>  (::GetProcAddress (dll, "UiaClientsAreListening"));
             disconnect     = reinterpret_cast<DisconnectFn>        (::GetProcAddress (dll, "UiaDisconnectProvider")); // optional
+            raiseProperty  = reinterpret_cast<RaisePropertyFn>     (::GetProcAddress (dll, "UiaRaiseAutomationPropertyChangedEvent")); // optional
         }
     }
 
@@ -60,6 +63,7 @@ struct UiaApi
     HostFromHwndFn hostFromHwnd = nullptr;
     ClientsListeningFn listening = nullptr;
     DisconnectFn disconnect = nullptr;
+    RaisePropertyFn raiseProperty = nullptr;
 };
 
 const UiaApi& uia()
@@ -358,6 +362,41 @@ bool announce (juce::Component& componentInEditor, const juce::String& text, Spe
    #else
     juce::ignoreUnused (componentInEditor, mode);
     return false; // JUCE has no screen reader support on Linux
+   #endif
+}
+
+void notifyToggleChanged (juce::Component& toggle, bool checked)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+   #if JUCE_WINDOWS && JUCE_VERSION < 0x090002
+    const auto& api = uia();
+    if (api.raiseProperty == nullptr || api.listening == nullptr || ! api.listening())
+        return;
+
+    auto* handler = toggle.getAccessibilityHandler();
+    if (handler == nullptr)
+        return;
+
+    // The one place that needs JUCE's own provider: a state change must come from the
+    // check box, the notification window cannot raise it. SPK-02 is about messages, and
+    // this code is not compiled at all with JUCE 9.0.2 and later.
+    auto* native = reinterpret_cast<IUnknown*> (handler->getNativeImplementation()); // a11y-ignore: SPK-02 state event of the focused check box
+    IRawElementProviderSimple* provider = nullptr;
+    if (native == nullptr
+        || FAILED (native->QueryInterface (__uuidof (IRawElementProviderSimple), reinterpret_cast<void**> (&provider))))
+        return;
+
+    VARIANT oldState, newState;
+    ::VariantInit (&oldState);
+    ::VariantInit (&newState);
+    oldState.vt = newState.vt = VT_I4;
+    oldState.lVal = checked ? 0 : 1; // ToggleState_Off = 0, ToggleState_On = 1
+    newState.lVal = checked ? 1 : 0;
+    api.raiseProperty (provider, toggleStatePropertyId, oldState, newState);
+    provider->Release();
+   #else
+    juce::ignoreUnused (toggle, checked);
    #endif
 }
 } // namespace a11y

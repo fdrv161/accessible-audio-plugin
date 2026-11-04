@@ -46,8 +46,11 @@ AccessibleParameterList.h (one cell, live title, all AudioProcessor parameters).
 
 - Button: TextButton; title = action; description = shortcut. Image buttons must get a
   title (CTL-01).
-- Toggle: ToggleButton (the screen reader says checked/not checked). Custom toggles:
-  override getCurrentState with withCheckable/withChecked (CTL-07).
+- Toggle: `a11y::AccessibleToggleButton` or `AccessibleTextToggle` from
+  AccessibleToggleButton.h, not the stock classes, which NVDA reads as "read only"
+  (CTL-09). Custom toggles: override getCurrentState with withCheckable/withChecked and
+  report changes with a11y::notifyToggleChanged (CTL-07).
+- Scrolling page: Viewport without its own focus (CTL-10).
 - Choice: ComboBox with setEditableText(false); add Home/End (CTL-08).
 - Slider with units: TextValueSlider.h (text value "+3 dB", strict parsing, keyboard
   steps, gestures).

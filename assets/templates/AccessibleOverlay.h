@@ -152,8 +152,8 @@ public:
         if (isToggle())
         {
             // Without overriding getCurrentState the checked state is always reported as
-            // "not checked" (Surge XT hit this). JUCE then sends the toggle-state change
-            // event itself when we raise valueChanged.
+            // "not checked" (Surge XT hit this). change() then reports the new state:
+            // valueChanged alone is silent with JUCE below 9.0.2 (CTL-07).
             class ToggleHandler final : public juce::AccessibilityHandler
             {
             public:
@@ -197,8 +197,12 @@ private:
     void change (float normalised)
     {
         if (setByUser (param, normalised))
+        {
             if (auto* handler = getAccessibilityHandler())
                 handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
+            if (isToggle())
+                notifyToggleChanged (*this, param.getValue() >= 0.5f);
+        }
         if (visual != nullptr)
             visual->repaint();
     }
@@ -317,8 +321,11 @@ private:
         if (onPress)
             onPress();
         if (isOn) // let the screen reader say "checked"/"not checked"
+        {
             if (auto* handler = getAccessibilityHandler())
                 handler->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
+            notifyToggleChanged (*this, isOn());
+        }
         if (visual != nullptr)
             visual->repaint();
     }
