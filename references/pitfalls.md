@@ -56,6 +56,7 @@ Ask the user (blind users can do all of this with the keyboard):
 - **A Shift+Alt (or Shift+Ctrl) shortcut runs the plain Alt action:** KEY-05.
 - **Arrows, Page keys or F-keys jump to random items; digits do not search:** KEY-06.
 - **Space does not start the DAW transport while the plugin has focus:** KEY-07.
+- **Home gives the minimum, End the maximum:** KEY-15.
 - **Context menu impossible without a mouse:** KEY-04, KEY-03.
 - **Some feature works only with the mouse:** KEY-03, CTL-03.
 - **A key acts twice:** KEY-11.

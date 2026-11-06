@@ -62,8 +62,9 @@ Allowed alternative (ToneTrace, Surge XT): arrows change the value of the focuse
 control directly.
 - Up/Right +step, Down/Left -step; Shift+arrows fine step (Surge XT); Page Up/Down
   coarse step.
-- Home/End: limits. Platform convention (Windows trackbar, ARIA) is Home = minimum;
-  LSampler-24 and Surge XT use Home = maximum. Pick one rule for the whole plugin.
+- Home: maximum (100%). End: minimum (0%). This is the rule of the skill, as in
+  LSampler-24 and Surge XT, even though Windows trackbars and ARIA do the opposite (KEY-15).
+  In lists, ComboBox options and text, Home/End still mean first/last and start/end.
 - Backspace or Delete: default value (Surge XT uses Delete).
 - Enter: exact entry. Shift+F10: context menu.
 - Tab/Shift+Tab: next/previous control. Control groups (oscillator, filter, effects):

@@ -173,6 +173,7 @@ expected phrase; NVDA's Speech Viewer shows exactly what was said.
     CTL-09).
 22. Tab through every scrolling page: no "unknown", each control scrolls into view
     (CTL-10).
+23. Home on every value control: the maximum is spoken; End: the minimum (KEY-15).
 
 ## 7. Iteration note
 

@@ -317,6 +317,14 @@ every area first.
   Ctrl+Space (conflicts with Space). A key that clears the selection says "All steps
   deselected" and keeps focus (LJuno-116 TEST103 to TEST106, LB-303).
 
+### KEY-15
+**Home and End reversed on a value.** Minor. Manual.
+- Hears: Home gives 0%, End gives 100%.
+- Fix: on any value control Home sets the maximum and End the minimum, on every screen:
+  sliders, overlays, the Value field, Alt+Home/End in a grid. List navigation keeps
+  first/last. To find it: `rg -n "homeKey|endKey" Source`.
+- Verify: Home says the top of the range, End the bottom.
+
 ## CTL: controls and names
 
 ### CTL-01
