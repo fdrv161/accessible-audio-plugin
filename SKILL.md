@@ -155,6 +155,14 @@ Copy the helpers together with any template that includes them: `A11yKeys.h`,
 The templates follow the JUCE 8/9 API but were not compiled in this repository (no
 compiler here): build them in the project and fix small differences for its JUCE version.
 
+**macOS / VoiceOver status:** the core patterns carry over (`ScreenReaderAnnouncer` uses
+`postAnnouncement`, `A11yKeys` separates Command and Control, `AudioProcessorParameterGroup`
+maps to AU clumps), but this skill was built and tested on Windows (NVDA + REAPER/OSARA),
+not on macOS. If you ship on macOS, verify with VoiceOver: add `AccessibilityActionType::showMenu`
+(`VO+Shift+M`) where needed (`AccessibleListCell`, `AccessibleParameterList`, `TextValueSlider`
+do not register it yet), check `Cmd+W`/`Cmd+Q` in `ModalKeySurface`, and test `Option`+letter
+shortcuts and `AlertWindow` focus return.
+
 ## Scripts (scripts/)
 
 - `a11y_audit.py`: static audit of C++ sources, CMakeLists.txt and .jucer. 35 rules with
@@ -180,7 +188,8 @@ compiler here): build them in the project and fix small differences for its JUCE
   search, conflicts, JUCE key quirks, key routing.
 - `ui-patterns.md`: list cell, parameter grid, controls, retrofit, browsers, dialogs,
   menus, progress, displays, help, preview, accessibility settings, WebView.
-- `parameters-automation.md`: IDs, texts, gestures, echo, keyboard automation, REAPER API.
+- `parameters-automation.md`: IDs, texts, gestures, echo, keyboard automation, REAPER API,
+  parameter groups (VST3 Units / CLAP Modules).
 - `threading-realtime.md`: audio thread, background jobs, safe async calls, lifetime.
 - `build-vst3-clap.md`: CMake, Projucer, CLAP, CI, local build.
 - `testing.md`: key routing tests, static checks, uia_inspect, keyboard diagnostic,
@@ -189,24 +198,31 @@ compiler here): build them in the project and fix small differences for its JUCE
 
 ## Facts that expire
 
-Checked in October and November 2026. Re-check when much time has passed or before a
-release:
-- JUCE `postAnnouncement` on Windows uses SAPI: JUCE repo,
+Checked in December 2026. Re-check when much time has passed or before a release:
+- JUCE `postAnnouncement` on Windows uses SAPI (`SpVoice`): JUCE repo (through 9.0.7),
   `modules/juce_gui_basics/native/accessibility/juce_Accessibility_windows.cpp`, search
   `postAnnouncement`.
-- No native CLAP in JUCE (latest tag 9.0.5, 2 November 2026): `docs/CMake API.md`, the
-  FORMATS list; tags at github.com/juce-framework/JUCE/tags.
-- valueChanged raises the toggle state event on Windows from JUCE 9.0.2: same file, search
-  `isCheckable`. If it reaches a new 8.x tag, change the version check in
-  `notifyToggleChanged`.
-- Stock toggle buttons have a read-only "On"/"Off" value (through 9.0.5):
+- No native CLAP in JUCE (latest tag 9.0.7, 7 December 2026): `docs/CMake API.md`, the
+  FORMATS list; tags at github.com/juce-framework/JUCE/tags. JUCE 9.0.6 (19 November 2026)
+  improved `PopupMenu` and `TreeView` accessibility.
+- valueChanged raises the toggle state event on Windows from JUCE 9.0.2 (confirmed through
+  9.0.7): same file, search `isCheckable`. If it reaches a new 8.x tag, change the version
+  check in `notifyToggleChanged`.
+- Stock toggle buttons have a read-only "On"/"Off" value (confirmed through 9.0.7):
   `modules/juce_gui_basics/detail/juce_ButtonAccessibilityHandler.h`, `isReadOnly`.
-- clap-juce-extensions officially lists JUCE 6 to 8: its README and recent commits.
-- NVDA prefers the UIA Value text over RangeValue, and reads UIA notifications only from
-  the focused application: nvaccess/nvda, `source/NVDAObjects/UIA/__init__.py`
-  (`_get_value`, `event_UIA_notification`).
+- clap-juce-extensions README still lists JUCE 6, 7 and 8, but `main` supports JUCE 9
+  (PR #178, #183; CI tests JUCE 7, 8 and 9 from PR #202, 4 December 2026) and includes
+  parameter group naming (#177), state-load rescan (#194), `CLAP_PARAM_IS_BYPASS` (#203)
+  and UTF-8 typed values (#205).
+- NVDA (through 2026.3.3, 20 December 2026) prefers the UIA Value text over RangeValue,
+  and reads UIA notifications only from the focused application: nvaccess/nvda,
+  `source/NVDAObjects/UIA/__init__.py` (`_get_value`, `event_UIA_notification`).
 - JAWS and Dolphin ignore UIA notifications: OSARA, `src/uia.cpp`
-  (`shouldUseUiaNotifications`).
+  (`shouldUseUiaNotifications`, checks `jhook.dll` / `dolwinhk.dll`). Recent 2026 OSARA
+  snapshots also speak "automated" for FX parameters controlled by an active envelope.
+- REAPER 7.67+ (March 2026) organises FX parameter menus by VST3 unit / CLAP module,
+  shows section names in track envelope titles, and adds `FX_GetParamSectionName()` (7.74
+  adds sections to TCP control menus; 7.80 hides non-automatable CLAP parameters).
 
 ## Final message to the user
 

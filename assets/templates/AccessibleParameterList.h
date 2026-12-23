@@ -39,11 +39,11 @@ public:
 
     std::function<void (juce::RangedAudioParameter&)> onContextMenu;
 
-    // Collect parameters from the processor tree; group = nearest sub-group name.
+    // Collect parameters from the processor tree; group = full sub-group path ("Osc 1 / Filter").
     static std::vector<Entry> fromProcessor (juce::AudioProcessor& processor)
     {
         std::vector<Entry> result;
-        collect (processor.getParameterTree(), "Parameters", result);
+        collect (processor.getParameterTree(), {}, result);
         return result;
     }
 
@@ -175,15 +175,20 @@ public:
     }
 
 private:
-    static void collect (const juce::AudioProcessorParameterGroup& group, const juce::String& groupName,
+    static void collect (const juce::AudioProcessorParameterGroup& group, const juce::String& groupPath,
                          std::vector<Entry>& out)
     {
         for (auto* node : group)
         {
             if (auto* sub = node->getGroup())
-                collect (*sub, sub->getName(), out);
+            {
+                const auto subName = sub->getName().trim();
+                const auto nextPath = groupPath.isEmpty() ? subName
+                                    : (subName.isEmpty() ? groupPath : groupPath + " / " + subName);
+                collect (*sub, nextPath, out);
+            }
             else if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (node->getParameter()))
-                out.push_back ({ ranged, groupName, {} });
+                out.push_back ({ ranged, groupPath.isNotEmpty() ? groupPath : juce::String ("Parameters"), {} });
         }
     }
 

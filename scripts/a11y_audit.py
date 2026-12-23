@@ -755,6 +755,8 @@ PARAM_ID_PATTERNS = [
     r"\bnew\s+(?:juce::)?AudioParameter(?:Float|Int|Bool|Choice)\s*\(\s*\"([^\"]+)\"",
 ]
 
+GROUP_ID_PATTERN = r"\bAudioProcessorParameterGroup\s*(?:>\s*|[A-Za-z_]\w*\s*)?[({]\s*\"([^\"]*)\""
+
 
 def collect_param_ids(display: str, text: str, ids: list[tuple[str, str, int]]) -> None:
     code = blank_code(text, keep_strings=True)
@@ -767,6 +769,32 @@ def collect_param_ids(display: str, text: str, ids: list[tuple[str, str, int]]) 
                 continue
             seen_positions.add(pos)
             ids.append((m.group(1), display, line_of(code, m.start())))
+
+
+def collect_group_ids(display: str, text: str, ids: list[tuple[str, str, int]]) -> None:
+    code = blank_code(text, keep_strings=True)
+    for m in re.finditer(GROUP_ID_PATTERN, code):
+        ids.append((m.group(1), display, line_of(code, m.start())))
+
+
+def check_group_ids(ids: list[tuple[str, str, int]], out: list[Finding]) -> None:
+    first_by_id: dict[str, tuple[str, int]] = {}
+    first_by_hash: dict[int, tuple[str, str, int]] = {}
+    for gid, path, line in ids:
+        if not gid.strip():
+            out.append(Finding("PAR-01", path, line, "", "AudioProcessorParameterGroup has an empty ID (VST3 IUnitInfo needs a unique, permanent group ID)."))
+            continue
+        if gid in first_by_id:
+            p0, l0 = first_by_id[gid]
+            out.append(Finding("PAR-01", path, line, "", f"Parameter group ID '{gid}' is also created at {p0}:{l0}."))
+            continue
+        first_by_id[gid] = (path, line)
+        h = juce_hash(gid)
+        if h in first_by_hash and first_by_hash[h][0] != gid:
+            other, p0, l0 = first_by_hash[h]
+            out.append(Finding("PAR-01", path, line, "", f"Parameter group IDs '{gid}' and '{other}' ({p0}:{l0}) have the same VST3 unit hash {h}."))
+        else:
+            first_by_hash.setdefault(h, (gid, path, line))
 
 
 def check_param_ids(ids: list[tuple[str, str, int]], out: list[Finding], source_note: str = "") -> None:
@@ -1011,9 +1039,12 @@ def main(argv: list[str]) -> int:
                                 f"Detected JUCE {facts.juce_version[0]}.{facts.juce_version[1]}."))
 
     param_ids: list[tuple[str, str, int]] = []
+    group_ids: list[tuple[str, str, int]] = []
     for path, shown, text in sources:
         collect_param_ids(shown, text, param_ids)
+        collect_group_ids(shown, text, group_ids)
     check_param_ids(param_ids, findings)
+    check_group_ids(group_ids, findings)
     extra_ids_count = 0
     for id_file in args.param_ids:
         p = Path(id_file)

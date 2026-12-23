@@ -22,7 +22,7 @@ every area first.
 - Hears: a separate Windows voice (sounds like Narrator) at its own speed and
   volume; NVDA and JAWS say nothing, nothing on braille.
 - Cause: on Windows JUCE implements AccessibilityHandler::postAnnouncement with
-  SAPI ISpVoice, not with UI Automation (still true on JUCE master, October 2026).
+  SAPI ISpVoice, not with UI Automation (still true in JUCE 9.0.7, December 2026).
 - Fix: a11y::announce (templates/ScreenReaderAnnouncer). Keep postAnnouncement only
   in a macOS branch, where VoiceOver handles it.
 - Verify: NVDA Speech Viewer shows the message; no second voice.
@@ -387,7 +387,7 @@ every area first.
 - Hears: "check box, checked, read only" on every check box; with JUCE below 9.0.2 also
   nothing after Space, or the new state only after moving away and back.
 - Cause: JUCE gives every toggleable button detail::ButtonAccessibilityHandler with a
-  text value "On"/"Off" and isReadOnly() = true (still so in 9.0.5). That adds a read-only
+  text value "On"/"Off" and isReadOnly() = true (still so in 9.0.7). That adds a read-only
   UIA ValuePattern next to the TogglePattern, and NVDA shows READONLY. The silence is
   CTL-07.
 - Fix: templates/AccessibleToggleButton.h: `a11y::AccessibleToggleButton` for ToggleButton,
@@ -443,7 +443,8 @@ every area first.
 **Menus without a title.** Minor. Script (info).
 - Fix: LookAndFeel::preparePopupMenuWindow sets window.setTitle("Preset menu"); menus
   open at the element (withTargetComponent); cancel returns focus; disabled items stay
-  visible with a reason ("D:\Library (unavailable)").
+  visible with a reason ("D:\Library (unavailable)"). Note: JUCE 9.0.6 improved `PopupMenu`
+  accessibility; still verify the title and focus return with NVDA on your JUCE version.
 
 ### DLG-05
 **Menu opened while the host owns focus.** Major. Manual.
@@ -467,12 +468,17 @@ every area first.
   boundary with a static_assert (LSampler-24 TEST160, TEST161: legacyParameterCount).
   When a guard script legitimately changes, update it in the same commit, or CI blocks
   the build (TEST160.1).
+- Parameter groups (`AudioProcessorParameterGroup`, parameters-automation.md section 11):
+  grouping existing parameters preserves their `ParameterID` and hash, but group IDs must
+  also be explicit, unique and permanent (JUCE hashes them into VST3 `unitID`). Check with
+  Steinberg's VST3 `validator`.
 
 ### PAR-02
 **Host parameters unreadable.** Major. Manual (REAPER parameter list or OSARA).
-- Fix: names understandable out of context ("Slot 2 - Filter Cutoff"); getText =
-  editor text; getValueForText parses option names and numbers; correct
-  getNumSteps/isBoolean; units in the label.
+- Fix: names understandable out of context ("Slot 2 - Filter Cutoff"), even when grouped
+  into VST3/CLAP submenus (parameters-automation.md section 11); getText = editor text;
+  getValueForText parses option names and numbers; correct getNumSteps/isBoolean; units in
+  the label.
 
 ### PAR-03
 **No gestures.** Major. Script.

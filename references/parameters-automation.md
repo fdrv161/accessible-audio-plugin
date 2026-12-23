@@ -3,14 +3,15 @@
 Contents: 1. Why this matters. 2. IDs and order. 3. Names, texts, units. 4. What to
 expose. 5. Threads and gestures. 6. Sync without echo. 7. Automation from the
 keyboard. 8. REAPER API from VST3. 9. "Auto" indicator. 10. Macro parameters.
-11. Checks.
+11. Parameter groups (VST3 Units, CLAP Modules, REAPER submenus). 12. Checks.
 
 ## 1. Why this matters
 
 REAPER + OSARA users often control a plugin without its window: through the FX
-parameter list (OSARA reads each parameter's name and value text) and through
-automation envelopes. Host parameters are a second user interface and must be as clear
-as the editor.
+parameter list (OSARA reads each parameter's name and value text, and in 2026 snapshots
+also reports "automated" when an envelope is active) and through automation envelopes
+(grouped into submenus by section in REAPER 7.67+). Host parameters are a second user
+interface and must be as clear as the editor.
 
 ## 2. IDs and order (PAR-01)
 
@@ -148,6 +149,8 @@ in the processor and `queryInterface` that IID in `setIHostApplication(FUnknown*
   VISIBLE=1, ARM=1. Off: ACTIVE=0, ARM=0, VISIBLE=0; points are kept. ACTIVE first: an
   invisible active envelope is not off (TEST116).
 - Afterwards: `TrackList_AdjustWindows(false)`, `UpdateArrange()`.
+- REAPER 7.67+ also exposes `TrackFX_GetParamSectionName` / `FX_GetParamSectionName` to
+  query a parameter's VST3 unit or CLAP module name.
 - CLAP: REAPER has its own host extension for API access; check the REAPER SDK, not tested
   in the source projects.
 
@@ -155,6 +158,9 @@ in the processor and `queryInterface` that IID in `setIHostApplication(FUnknown*
 
 - Append ", Auto" to a grid row only if the host confirmed the envelope is active (REAPER
   ACTIVE=1, or one unambiguous "Deactivate ..." menu item). Unknown: add nothing.
+- Never bake "Auto" into the host parameter name itself: OSARA's own parameter dialog
+  (2026 snapshots) already appends "automated" when a parameter is controlled by an
+  active envelope.
 - Poll only the selected parameter, at most once a second, only while the plugin window
   has focus.
 - The indicator is part of the row (title), not a separate message.
@@ -170,11 +176,53 @@ LSampler-24 Bank Macro: one knob offsets a parameter in every non-empty slot.
 - "Set All" (write one value to all) is a one-off operation, not automation; explain
   this on Ctrl+Shift+A.
 
-## 11. Checks
+## 11. Parameter groups (VST3 Units, CLAP Modules, REAPER submenus)
 
-- Script: count, unique IDs and hashes, prefixes, no forbidden parameters
-  (selection/focus/thresholds), the `setValue` callback without locks, `new`, files,
-  `callAsync`, host notifications. `a11y_audit.py --param-ids` checks IDs and hashes.
+REAPER 7.67+ (March 2026) organises FX parameter and envelope menus into submenus by
+parameter section (VST3 units and CLAP modules), shows the section name in track envelope
+titles, and collapses sections by default in the Envelope Manager (REAPER 7.74+ adds
+sections to TCP control menus; 7.80+ hides non-automatable CLAP parameters). For a plugin
+with dozens or hundreds of parameters, grouping saves REAPER + OSARA users from scrolling
+through one flat list.
+
+- **In JUCE, use `juce::AudioProcessorParameterGroup`.** Build sub-groups in
+  `AudioProcessorValueTreeState::ParameterLayout` (or `AudioProcessor::addParameterGroup`):
+  ```cpp
+  auto band1 = std::make_unique<juce::AudioProcessorParameterGroup> (
+      "band1", "Band 1", " / ",
+      std::make_unique<juce::AudioParameterFloat> (
+          juce::ParameterID { "band1_freq", 1 }, "Band 1 Frequency", ...));
+  layout.add (std::move (band1));
+  ```
+  JUCE maps groups to VST3 `IUnitInfo` units (and AU parameter clumps);
+  `clap-juce-extensions` maps them to `clap_param_info.module` (use a commit that includes
+  PR #177 "Improve parameter group naming").
+- **Root vs. sub-groups (pattern seen in TonalAlloy).** Keep global parameters in the root
+  unit (`kRootUnitId`) and put repeated sections (bands, slots, oscillators, FX) in their
+  own child groups. Still keep each parameter's own name understandable without the
+  submenu ("Band 1 Frequency", "Slot 2 - Filter Cutoff"), because OSARA's FX parameters
+  dialog and older hosts display a flat list.
+- **Keep IDs and old projects compatible (PAR-01).** `AudioProcessorParameterGroup` does
+  NOT prefix or alter `ParameterID`: the 31-bit VST3/CLAP parameter hash depends only on
+  each parameter's own string ID. You can wrap existing parameters into groups without
+  breaking saved projects or automation, as long as every `ParameterID`, its range, and
+  the registration order stay identical.
+- **Group IDs are part of the contract too.** Always pass an explicit, unique, permanent
+  `groupID` (not empty, not pure digits): JUCE hashes it into the VST3 `unitID`, so
+  renaming or colliding group IDs breaks `IUnitInfo` and can break host state.
+- **No UI state in groups.** Grouping does not relax PAR-05: selection, pages and
+  destructive actions still stay out of host parameters.
+- **Verify both formats.** Run Steinberg's VST3 `validator` on the VST3 build to catch
+  missing `IUnitInfo` or invalid `unitID` errors early, and check the submenus in REAPER
+  7.67+ for VST3 and CLAP separately.
+
+## 12. Checks
+
+- Script: count, unique parameter and group IDs and hashes, prefixes, no forbidden
+  parameters (selection/focus/thresholds), the `setValue` callback without locks, `new`,
+  files, `callAsync`, host notifications. `a11y_audit.py --param-ids` checks IDs and
+  hashes.
 - Manual: REAPER parameter list (or OSARA "FX parameters"): names and value texts; type a
-  value; record and play an envelope; Ctrl+Shift+A twice; two instances on different
-  tracks; CLAP and VST3 separately.
+  value; REAPER 7.67+ envelope/parameter submenus (VST3 units and CLAP modules); VST3
+  `validator` clean on `IUnitInfo`; record and play an envelope; Ctrl+Shift+A twice; two
+  instances on different tracks; CLAP and VST3 separately.
