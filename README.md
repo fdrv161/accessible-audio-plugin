@@ -1,6 +1,6 @@
 # accessible-audio-plugin
 
-A skill for Claude (Claude Code or claude.ai) that helps build, fix and audit JUCE audio plugins (VST3, CLAP, AU) so blind musicians can use them with NVDA, JAWS, Narrator, VoiceOver and REAPER with OSARA.
+An agent skill (compatible with Claude Code, Antigravity, Codex, Cursor, and other AI coding agents that support `SKILL.md`) that helps build, fix and audit JUCE audio plugins (VST3, CLAP, AU) so blind musicians can use them with NVDA, JAWS, Narrator, VoiceOver and REAPER with OSARA.
 
 It grew out of real work with a blind REAPER user: focus that jumps away, silent controls, keys that trigger the DAW, a Windows voice speaking instead of NVDA, and so on.
 
@@ -14,9 +14,9 @@ It grew out of real work with a blind REAPER user: focus that jumps away, silent
 
 ## How to use
 
-With Claude Code: copy this folder to `~/.claude/skills/accessible-audio-plugin/` and ask, for example, "NVDA is silent in my plugin, check the code".
+With an AI coding agent: copy this folder into your agent's skills directory (for example, `~/.claude/skills/accessible-audio-plugin/` for Claude Code, or the skills folder of Antigravity / Codex / Cursor) and ask, for example, "NVDA is silent in my plugin, check the code".
 
-Without Claude: read `references/pitfalls.md`, then run the audit on your sources:
+Without an AI agent: read `references/pitfalls.md`, then run the audit on your sources:
 
 ```
 python scripts/a11y_audit.py Source CMakeLists.txt
@@ -32,4 +32,4 @@ MIT, see `LICENSE`. Use the templates in free or commercial plugins.
 
 ---
 
-Навык для Claude, который помогает делать плагины на JUCE доступными для незрячих: NVDA, JAWS, Экранный диктор, REAPER с OSARA. Лицензия MIT, шаблоны можно брать в любые проекты.
+Навык для ИИ-агентов (Claude Code, Antigravity, Codex, Cursor и других инструментов с поддержкой `SKILL.md`), который помогает делать плагины на JUCE доступными для незрячих: NVDA, JAWS, Экранный диктор, REAPER с OSARA. Лицензия MIT, шаблоны можно брать в любые проекты.
