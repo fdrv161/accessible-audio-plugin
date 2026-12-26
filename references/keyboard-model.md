@@ -37,7 +37,7 @@ In Grid:
 - Alt+Up/Down: value by one step.
 - Alt+Page Up/Down: coarse step (LSampler-24: step x 40; choose for your ranges).
 - Alt+Left/Right: step multiplier (1, 5, 10, 15, 20), announced "Step 5".
-- Alt+Home/End: maximum/minimum.
+- Alt+Home/End: minimum/maximum.
 - Backspace: default value.
 - Shift+Up/Down/Left/Right: next parameter with an active host envelope (TEST134).
 - Ctrl+Shift+A: toggle host automation of this parameter; Alt+Shift+A: deactivate all
@@ -46,7 +46,7 @@ In Grid:
 
 In Value:
 - Up/Down: value +/- step; Left/Right: step multiplier; Page Up/Down: coarse;
-  Home/End: maximum/minimum. Alt variants work the same.
+  Home/End: minimum/maximum. Alt variants work the same.
 - Tab: exact entry field (TextEditor accepting "-0123456789."). Enter applies and
   returns to Grid; Escape cancels. The temporary field must release focus explicitly on
   Enter, Escape AND forward Tab; otherwise keyboard and accessibility focus stay
@@ -62,9 +62,10 @@ Allowed alternative (ToneTrace, Surge XT): arrows change the value of the focuse
 control directly.
 - Up/Right +step, Down/Left -step; Shift+arrows fine step (Surge XT); Page Up/Down
   coarse step.
-- Home: maximum (100%). End: minimum (0%). This is the rule of the skill, as in
-  LSampler-24 and Surge XT, even though Windows trackbars and ARIA do the opposite (KEY-15).
-  In lists, ComboBox options and text, Home/End still mean first/last and start/end.
+- Home: minimum (0%). End: maximum (100%), matching Windows trackbars, WAI-ARIA and
+  standard DAW sliders (KEY-15). In lists, ComboBox options and text, Home/End also mean
+  first/last and start/end. (Some older audio plugins such as Surge XT and LSampler-24
+  use the opposite; keep one convention across the whole plugin.)
 - Backspace or Delete: default value (Surge XT uses Delete).
 - Enter: exact entry. Shift+F10: context menu.
 - Tab/Shift+Tab: next/previous control. Control groups (oscillator, filter, effects):

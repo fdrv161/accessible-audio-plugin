@@ -14,7 +14,7 @@
 // (do not announce it again: double speech, defect SPK-03).
 //
 // Keys: Up/Right +step, Down/Left -step, Shift+arrows fine step, Page Up/Down coarse,
-// Home maximum, End minimum, Backspace/Delete default value, Enter exact entry
+// Home minimum, End maximum, Backspace/Delete default value, Enter exact entry
 // (onRequestExactEntry), Shift+F10 / Applications key onContextMenu.
 // User changes are wrapped in host gestures; host changes (setFromHost) are not sent
 // back ("echo", defect PAR-04).
@@ -91,8 +91,8 @@ public:
         if (a11y::is (key, KP::downKey, false, false, true) || a11y::is (key, KP::leftKey,  false, false, true)) { stepBy (-fineStep); return true; }
         if (a11y::is (key, KP::pageUpKey))   { stepBy (pageStep);  return true; }
         if (a11y::is (key, KP::pageDownKey)) { stepBy (-pageStep); return true; }
-        if (a11y::is (key, KP::homeKey))     { setValue (getMaximum(), juce::sendNotificationSync); return true; }
-        if (a11y::is (key, KP::endKey))      { setValue (getMinimum(), juce::sendNotificationSync); return true; }
+        if (a11y::is (key, KP::homeKey))     { setValue (getMinimum(), juce::sendNotificationSync); return true; }
+        if (a11y::is (key, KP::endKey))      { setValue (getMaximum(), juce::sendNotificationSync); return true; }
 
         if ((a11y::is (key, KP::backspaceKey) || a11y::is (key, KP::deleteKey)) && ! std::isnan (defaultValue))
         {

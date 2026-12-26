@@ -133,8 +133,8 @@ public:
         if (is (key, KP::downKey, false, false, true) || is (key, KP::leftKey,  false, false, true)) { change (steppedValue (param, -1, StepSize::fine)); return true; }
         if (is (key, KP::pageUpKey))   { change (steppedValue (param, 1,  StepSize::coarse)); return true; }
         if (is (key, KP::pageDownKey)) { change (steppedValue (param, -1, StepSize::coarse)); return true; }
-        if (is (key, KP::homeKey))     { change (1.0f); return true; }
-        if (is (key, KP::endKey))      { change (0.0f); return true; }
+        if (is (key, KP::homeKey))     { change (0.0f); return true; }
+        if (is (key, KP::endKey))      { change (1.0f); return true; }
         if (is (key, KP::backspaceKey) || is (key, KP::deleteKey)) { change (param.getDefaultValue()); return true; }
         if (is (key, KP::returnKey))   { beginEntry(); return true; }
 

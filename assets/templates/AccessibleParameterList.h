@@ -18,7 +18,7 @@
 //   Page Up/Down         8 rows within the group
 //   Alt+Up/Down          value by one step; Shift+Alt+Up/Down: fine step (continuous only)
 //   Alt+Page Up/Down     coarse step
-//   Alt+Home/End         maximum/minimum
+//   Alt+Home/End         minimum/maximum
 //   Backspace            default value
 //   Enter                exact entry (Enter applies, Escape cancels)
 //   letter / Shift+letter  search by the name the user hears, forward/backward
@@ -96,8 +96,8 @@ public:
         if (a11y::is (key, KP::downKey,     false, true))   { step (-1, a11y::StepSize::normal); return true; }
         if (a11y::is (key, KP::pageUpKey,   false, true))   { step (1,  a11y::StepSize::coarse); return true; }
         if (a11y::is (key, KP::pageDownKey, false, true))   { step (-1, a11y::StepSize::coarse); return true; }
-        if (a11y::is (key, KP::homeKey,     false, true))   { setNormalised (1.0f);    return true; }
-        if (a11y::is (key, KP::endKey,      false, true))   { setNormalised (0.0f);    return true; }
+        if (a11y::is (key, KP::homeKey,     false, true))   { setNormalised (0.0f);    return true; }
+        if (a11y::is (key, KP::endKey,      false, true))   { setNormalised (1.0f);    return true; }
 
         if (a11y::is (key, KP::homeKey, true)) { select (0); return true; }
         if (a11y::is (key, KP::endKey,  true)) { select ((int) entries.size() - 1); return true; }
