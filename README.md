@@ -24,7 +24,7 @@ python scripts/a11y_audit.py Source CMakeLists.txt
 
 ## Status
 
-The templates follow the JUCE 8/9 API but were not compiled in this repository. Expect small fixes for your JUCE version. Built and tested on Windows (NVDA + REAPER/OSARA); macOS / VoiceOver support follows JUCE's NSAccessibility bridge but has not been tested on a Mac (see `SKILL.md` for macOS notes). Always check the result with a real screen reader.
+The templates follow the JUCE 8/9 API and are compile- and link-checked on Windows (MSVC, JUCE 9.0.7) in GitHub Actions CI; expect small fixes for older JUCE versions. Built and tested on Windows (NVDA + REAPER/OSARA); macOS / VoiceOver support follows JUCE's NSAccessibility bridge but has not been compiled or tested on a Mac (see `SKILL.md` for macOS notes). Always check the result with a real screen reader.
 
 ## License
 

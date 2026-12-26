@@ -152,8 +152,9 @@ Copy the helpers together with any template that includes them: `A11yKeys.h`,
 - `AccessibleDialog.h`: `askForText` and `confirm` AlertWindows without double reading
   and with the right first focus.
 
-The templates follow the JUCE 8/9 API but were not compiled in this repository (no
-compiler here): build them in the project and fix small differences for its JUCE version.
+The templates follow the JUCE 8/9 API and are compile- and link-checked on Windows (MSVC,
+JUCE 9.0.7) in GitHub Actions CI (`tests/compile_templates`); expect small fixes for older
+JUCE versions.
 
 **macOS / VoiceOver status:** the core patterns carry over (`ScreenReaderAnnouncer` uses
 `postAnnouncement`, `A11yKeys` separates Command and Control, `AudioProcessorParameterGroup`

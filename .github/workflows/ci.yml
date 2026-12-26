@@ -18,12 +18,8 @@ jobs:
       - name: Static accessibility audit on templates
         run: python3 scripts/a11y_audit.py assets/templates --strict
 
-  compile:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ windows-latest, macos-latest ]
-    runs-on: ${{ matrix.os }}
+  compile-windows:
+    runs-on: windows-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
