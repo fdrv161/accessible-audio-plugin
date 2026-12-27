@@ -265,12 +265,15 @@ every area first.
 
 ### KEY-07
 **Space taken from the DAW.** Major. Manual.
-- Cases: the plugin eats Space so transport cannot start; a focused ComboBox opens its
-  popup on Space/Enter.
-- Fix: on the main screen Space goes to the DAW (return false) unless a preview mode
-  is switched on (Alt+P "Slot preview On" / "DAW space On"); a ComboBox that must not
-  open on Space gets a key handler that returns false for Space.
-- Seen in: LSampler-24 TEST50, TEST51, TEST146.
+- Cases: the plugin eats Space on lists, sliders or the main surface so transport cannot
+  start; a focused ComboBox opens its popup on Space/Enter.
+- Fix: on the main screen pass Space to the DAW (`return false`) from lists, grids and
+  sliders (unless an explicit preview mode is on). Text fields always keep Space. On
+  buttons and check boxes either follow the Windows convention (Space activates/toggles)
+  or keep Space for DAW transport everywhere outside text fields and activate controls
+  with Enter (Surge XT's choice); keep one rule across the plugin. A ComboBox that must
+  not open on Space gets a key handler that returns false for Space.
+- Seen in: LSampler-24 TEST50, TEST51, TEST146; Surge XT.
 
 ### KEY-08
 **System or screen-reader keys swallowed.** Critical. Manual.

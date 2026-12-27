@@ -22,39 +22,34 @@ Contents: 1. Principles. 2. Reference layout: parameter grid. 3. Simple editors.
 - Navigation is separate from editing: plain arrows explore, so values never change by
   accident while the user listens around.
 
-## 2. Reference layout: parameter grid ("Grid / Value", LSampler-24)
+## 2. Parameter grid (optional pattern for plugins with many parameters)
 
-The grid is one focusable element with rows "Name, value", grouped in categories
-(pages), up to 8 rows per column.
+When a plugin has dozens or hundreds of parameters, grouping them into one focusable grid
+("Name, value" rows in categories/pages) keeps Tab order short and separates navigation
+from editing.
 
-In Grid:
+Core keys:
 - Up/Down: previous/next parameter in the category.
 - Left/Right: previous/next category, keeping the row when possible.
-- Alt+Shift+Left/Right: first parameter of the previous/next category (TEST129).
 - Home/End: first/last in the category; Ctrl+Home/End: first/last in the whole grid.
-- Page Up/Down: 8 rows (or to the category edge).
+- Page Up/Down: jump by a page (for example 8 rows, stopping at the category edge).
 - Letter, digit or punctuation: next parameter starting with it; Shift+letter: previous.
-- Alt+Up/Down: value by one step.
-- Alt+Page Up/Down: coarse step (LSampler-24: step x 40; choose for your ranges).
-- Alt+Left/Right: step multiplier (1, 5, 10, 15, 20), announced "Step 5".
+- Alt+Up/Down: value by one step (Shift+Alt+Up/Down: fine step; Alt+Page Up/Down: coarse).
 - Alt+Home/End: minimum/maximum.
 - Backspace: default value.
-- Shift+Up/Down/Left/Right: next parameter with an active host envelope (TEST134).
-- Ctrl+Shift+A: toggle host automation of this parameter; Alt+Shift+A: deactivate all
-  active envelopes of this plugin instance (TEST158). See parameters-automation.md.
-- Enter (or Tab, or Alt+V): go to Value. Escape: leave the grid one level up.
+- Enter: exact value entry (or open a dedicated Value slider); Escape: go one level up.
 
-In Value:
-- Up/Down: value +/- step; Left/Right: step multiplier; Page Up/Down: coarse;
-  Home/End: minimum/maximum. Alt variants work the same.
-- Tab: exact entry field (TextEditor accepting "-0123456789."). Enter applies and
-  returns to Grid; Escape cancels. The temporary field must release focus explicitly on
-  Enter, Escape AND forward Tab; otherwise keyboard and accessibility focus stay
-  undecided between the field and the Value slider and the Tab cycle stops (LJuno-116,
-  LR-608).
-- Enter or Shift+Tab: back to Grid. Escape: Grid.
+Optional project-specific shortcuts (examples from LSampler-24, adapt to avoid conflicts):
+step multiplier, jump between automated parameters (Shift+arrows), toggle host automation
+for the current parameter (Ctrl+Shift+A), deactivate all active envelopes of this instance
+(Alt+Shift+A). See parameters-automation.md.
 
-AccessibleParameterList.h implements a simplified version of this model.
+If a separate Value mode / temporary exact-entry TextEditor is used, the temporary field
+must release focus explicitly on Enter, Escape AND forward Tab; otherwise keyboard and
+accessibility focus stay undecided between the field and the slider and the Tab cycle
+stops (LJuno-116, LR-608).
+
+AccessibleParameterList.h implements a ready-made version of this model.
 
 ## 3. Simple editors (few controls, each a separate element)
 
@@ -66,51 +61,47 @@ control directly.
   standard DAW sliders (KEY-15). In lists, ComboBox options and text, Home/End also mean
   first/last and start/end. (Some older audio plugins such as Surge XT and LSampler-24
   use the opposite; keep one convention across the whole plugin.)
-- Backspace or Delete: default value (Surge XT uses Delete).
+- Backspace: default value (also Delete if nothing on the screen can be deleted; Surge XT
+  uses Delete).
 - Enter: exact entry. Shift+F10: context menu.
 - Tab/Shift+Tab: next/previous control. Control groups (oscillator, filter, effects):
-  keys to jump to the next/previous group (Surge XT has "Move Focus to Next/Previous
-  Control Group"); a multi-cell widget is one Tab stop.
+  provide a way to jump to the next/previous group (Surge XT has configurable "Move Focus
+  to Next/Previous Control Group" bindings); a multi-cell widget is one Tab stop.
 TextValueSlider.h and ParameterOverlay implement this model.
 
 ## 4. Main screen and lists
 
-- Grid of items (24 slots as 3 columns of 8): arrows by rows and columns, Home/End
-  start/end of the column, Ctrl+Home/End first/last. Enter opens the item; on an empty
-  one say "Empty slot".
-- Operations on the current item: Alt+C/X/V copy, cut, paste; Alt+R rename (F2 in
-  browsers); Delete clear (with confirmation if it loses data); Alt+Delete clear all;
-  Alt+Enter properties.
-- Ctrl+Up/Down inside nested screens: previous/next non-empty item, keeping the current
-  parameter and screen. If there is none: "Only one loaded slot".
-- Alt+L ("where am I"): always back to the main list or the grid of the current screen.
-- A "state" hotkey that speaks the current context (Surge XT: "Announce Editor State";
-  it speaks the patch, scene, selected oscillator and its type, modulator and FX slot).
+- Lists and grids of items (slots, presets, bands): arrows navigate items, Home/End go to
+  start/end of the current section, Ctrl+Home/End go to first/last overall. Enter opens or
+  activates the item; on an empty slot say "Empty slot".
+- Standard operations on the focused item: Ctrl+C/X/V copy, cut, paste (Cmd on macOS);
+  F2 rename; Delete clear or delete (with confirmation if it loses data); Alt+Enter
+  properties. Avoid inventing `Alt+letter` shortcuts for standard editing: on Windows they
+  can clash with host menu mnemonics (`Alt+F`, `Alt+E`, `Alt+V`) and on macOS `Option+letter`
+  types special characters.
+- A "where am I / announce state" command is very helpful in complex plugins (Surge XT:
+  "Announce Editor State", speaking patch, scene, oscillator, modulator and FX slot).
+  Prefer configurable or clearly non-conflicting shortcuts.
 - Rows of action buttons: Tab/Shift+Tab cycle between the buttons and the main list;
-  arrows, Home/End, Page keys on buttons are consumed.
+  arrows, Home/End, Page keys on plain buttons are consumed (KEY-13).
 
 ## 5. Modal screens and pages
 
 - A modal screen (file browser, slice editor, properties, About) receives every key,
   including key releases (`keyStateChanged` returns true), and passes nothing to the DAW
   (KEY-02, ModalKeySurface.h).
-- Escape closes the screen or leaves a nested mode one level up.
-- Opening hotkeys: either a toggle (Alt+M opens, Alt+M closes) or "go there" from
-  anywhere (LSampler-24 TEST145 changed Alt+F to always open the FX screen, with Escape
-  to leave). Choose one behaviour for all screen hotkeys.
-- Pages inside a screen: F1, F2, F3 go directly; Tab/Shift+Tab cycle. An unavailable
-  page does not open and says why ("Slice Sequencer inactive"). F4 (or F1 without pages):
-  short spoken help.
-- Page switcher alternative (ToneTrace): one Tab stop (roving focus: only the selected
-  page button is focusable), Left/Right change the page, Ctrl+Tab/Ctrl+Shift+Tab from
-  anywhere.
-- Screens with selection: Shift+arrows range, Shift+Space toggle item, Ctrl+Delete (or
-  Delete, if nothing else uses it) clear selection, Ctrl+C/V copy/paste, Ctrl+Z/Y
-  undo/redo (inside editors with their own history only). One explicitly selected item
-  counts as a selection (KEY-14). Group edits are relative: Up/Down keep the
+- Escape closes the modal screen or leaves a nested mode one level up.
+- Opening hotkeys: pick one consistent behaviour for all screen hotkeys (either toggle, or
+  always open with Escape to close).
+- Pages / tabs: Ctrl+Tab / Ctrl+Shift+Tab switch pages from anywhere; a page switcher bar
+  uses one Tab stop (roving focus: only the selected page button is focusable) with
+  Left/Right to change pages. An unavailable page does not open and says why.
+- Help: F1 for short spoken help or opening the manual (standard Windows convention).
+- Screens with selection: Shift+arrows extend range, Shift+Space toggles an item,
+  Ctrl+Delete (or Delete, if nothing else uses it) clears selection, Ctrl+C/V copy/paste,
+  Ctrl+Z/Y undo/redo (inside editors with their own history only). One explicitly selected
+  item counts as a selection (KEY-14). Group edits are relative: Up/Down keep the
   differences between selected values (LJuno-116 TEST105).
-- One extra close key for every overlay (browser, save, About), for example Alt+C, besides
-  Escape; a browser consumes every key except its letter search until it closes (LR-608).
 - Arrows on plain buttons are consumed by the plugin, never passed to REAPER (KEY-13).
 - Read-only text (About, properties): arrows, Home/End, Page keys move inside the text,
   Ctrl+A selects all, Ctrl+C copies (TEST159).
@@ -134,9 +125,12 @@ TextValueSlider.h and ParameterOverlay implement this model.
   keyboard input to plug-in" helps users.
 - Never use screen-reader keys: NVDA+..., Insert/CapsLock combinations, NVDA+Up Arrow.
   Ctrl alone stops speech: never bind an action to Ctrl alone.
-- Space: main screen = DAW. Preview by an explicit toggle (LSampler-24 Alt+P: "Slot
-  preview On" / "DAW space On"). A ComboBox opens its popup on Space and Enter: make
-  sure that does not steal Space from the DAW (TEST146).
+- Space: on the main screen pass Space to the DAW transport from lists, grids and sliders
+  (unless an explicit preview mode is switched on). Text fields always keep Space. On
+  buttons and check boxes either let Space activate/toggle (Windows convention) or pass
+  Space to the DAW everywhere outside text fields and activate controls with Enter (as in
+  Surge XT); pick one rule for the whole plugin. A ComboBox opens its popup on Space and
+  Enter: make sure that does not steal Space from the DAW (TEST146).
 - Ctrl+S, Ctrl+Z and similar on a normal plugin screen: consume them (otherwise REAPER
   saves or undoes the project); inside editors with their own history use them.
 - F1 in REAPER opens REAPER help: a plugin's modal screen may take it.

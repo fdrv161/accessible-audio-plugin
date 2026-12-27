@@ -40,8 +40,9 @@ UIA notifications, JAWS fallback) and OpenTune (check boxes, viewports).
 5. **Focus is always meaningful.** On open: the first working element. On close: back
    where the user came from. Move focus before hiding anything (FOC-01 to FOC-03).
 6. **The plugin owns its keys.** Every key a plugin screen uses is consumed, modal screens
-   consume everything including key releases; Space on the main screen, Alt+F4, Alt+Tab
-   and screen-reader keys go through (KEY-02, KEY-07, KEY-08).
+   consume everything including key releases; Space on the main screen (outside text fields,
+   and outside buttons/check boxes unless Enter-only activation is used as in Surge XT),
+   Alt+F4, Alt+Tab and screen-reader keys go through (KEY-02, KEY-07, KEY-08).
 7. **One key model everywhere**, exact modifier matching, Shift+F10 for every context
    menu (keyboard-model.md).
 8. **Graphics are for eyes only.** Displays are excluded from accessibility; everything
