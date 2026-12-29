@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S tests/compile_templates -B build -DJUCE_TAG=${{ matrix.juce_tag }}
+        run: cmake -S tests/compile_templates -B build "-DJUCE_TAG=${{ matrix.juce_tag }}"
       - name: Build
         run: cmake --build build --config Release --parallel
       - name: Run template tests
