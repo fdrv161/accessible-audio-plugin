@@ -21,8 +21,8 @@ public:
     std::function<juce::String (int)> getLine;            // full row text, as spoken
     std::function<juce::String (int)> getSearchName;      // name for letter search (default: getLine)
     std::function<void (int)> onCursorChanged;            // e.g. preview the selected file
-    std::function<void (int)> onActivate;                 // Enter
-    std::function<void (int)> onContextMenu;              // Shift+F10 / Applications key
+    std::function<void (int)> onActivate;                 // Enter (-1 when the list is empty)
+    std::function<void (int)> onContextMenu;              // Shift+F10 / Applications key (-1 when empty)
     std::function<bool (const juce::KeyPress&)> onExtraKey; // screen-specific keys, called first
 
     juce::String emptyText { "Empty" }; // spoken row of an empty list ("Empty folder")
@@ -55,8 +55,11 @@ public:
         cursor = next;
         repaint();
 
+        juce::Component::SafePointer<AccessibleListCell> safeThis (this);
         if (changed && onCursorChanged)
             onCursorChanged (cursor);
+        if (safeThis == nullptr)
+            return;
         if (changed && speak)
             a11y::announce (*this, currentLine());
     }
@@ -89,15 +92,15 @@ public:
 
         if (a11y::is (key, KP::returnKey))
         {
-            if (count > 0 && onActivate)
-                onActivate (cursor);
+            if (onActivate)
+                onActivate (count > 0 ? cursor : -1);
             return true;
         }
 
         if (a11y::isContextMenuKey (key))
         {
-            if (count > 0 && onContextMenu)
-                onContextMenu (cursor);
+            if (onContextMenu)
+                onContextMenu (count > 0 ? cursor : -1);
             return true;
         }
 
@@ -134,7 +137,13 @@ public:
         {
         public:
             LiveTitleHandler (AccessibleListCell& ownerToUse, juce::AccessibilityRole r)
-                : juce::AccessibilityHandler (ownerToUse, r), owner (ownerToUse) {}
+                : juce::AccessibilityHandler (ownerToUse, r,
+                      juce::AccessibilityActions().addAction (juce::AccessibilityActionType::showMenu, [&ownerToUse]
+                      {
+                          if (ownerToUse.onContextMenu)
+                              ownerToUse.onContextMenu (ownerToUse.rowCount() > 0 ? ownerToUse.cursor : -1);
+                      })),
+                  owner (ownerToUse) {}
             juce::String getTitle() const override { return owner.currentLine(); }
         private:
             AccessibleListCell& owner;

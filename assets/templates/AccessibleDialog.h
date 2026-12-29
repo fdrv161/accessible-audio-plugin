@@ -28,8 +28,8 @@ inline void askForText (const juce::String& title,       // "Save Slot", "Rename
 {
     auto* dialog = new juce::AlertWindow (title, {}, juce::MessageBoxIconType::NoIcon);
     dialog->addTextEditor ("text", initialText, fieldLabel);
-    dialog->addButton ("OK", 1);
-    dialog->addButton ("Cancel", 0);
+    dialog->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
     dialog->setTitle (title);
     dialog->setDescription ({}); // the title is enough; a description would be read again
@@ -52,17 +52,24 @@ inline void askForText (const juce::String& title,       // "Save Slot", "Rename
 
     dialog->enterModalState (true, juce::ModalCallbackFunction::create ([safeDialog, onResult] (int result)
     {
-        // The dialog still exists while the callback runs; it is deleted right after.
+        // Copy text while the dialog is still alive, then invoke onResult asynchronously
+        // after AlertWindow is deleted so returning focus is not overwritten (FOC-03).
         const auto text = safeDialog != nullptr ? safeDialog->getTextEditorContents ("text").trim() : juce::String();
+        const bool accepted = result == 1 && text.isNotEmpty();
         if (onResult)
-            onResult (result == 1 && text.isNotEmpty(), result == 1 ? text : juce::String());
+        {
+            juce::MessageManager::callAsync ([onResult, accepted, value = accepted ? text : juce::String()]
+            {
+                onResult (accepted, value);
+            });
+        }
     }), true);
 }
 
 // Yes/No confirmation for destructive actions. Focus starts on "No" (the safe choice);
 // Y, N and Escape work. The message must name what will be lost and end with
 // "Press Y or N." ("Slot 3, Kick, is occupied. Replace it with Snare? Press Y or N.").
-// If NVDA reads the message twice in your host, hide the internal Labels as in askForText.
+// If NVDA reads the message twice in your host, call dialog->setDescription ({}).
 inline void confirm (const juce::String& title, const juce::String& message, std::function<void (bool)> onResult)
 {
     auto* dialog = new juce::AlertWindow (title, message, juce::MessageBoxIconType::WarningIcon);
@@ -76,8 +83,12 @@ inline void confirm (const juce::String& title, const juce::String& message, std
     // enterModalState (LSampler-24's confirm dialog does that and works in REAPER).
     dialog->enterModalState (true, juce::ModalCallbackFunction::create ([onResult] (int result)
     {
+        // Defer so AlertWindow is deleted before the caller returns focus (FOC-03).
         if (onResult)
-            onResult (result == 1);
+        {
+            const bool accepted = result == 1;
+            juce::MessageManager::callAsync ([onResult, accepted] { onResult (accepted); });
+        }
     }), true);
 }
 } // namespace a11y

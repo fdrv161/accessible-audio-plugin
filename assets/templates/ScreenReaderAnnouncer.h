@@ -57,8 +57,15 @@ public:
     {
         if (text.isEmpty())
             return;
-        pending.push_back ({ text, now() + (juce::uint32) juce::jmax (0, delayMs) });
-        startTimer (15);
+        const auto due = now() + (juce::int64) juce::jmax (0, delayMs);
+        // Keep pending sorted by due time (preserving FIFO order for equal delays)
+        // so a short delay is never blocked behind an earlier long delay.
+        auto it = pending.end();
+        while (it != pending.begin() && std::prev (it)->due > due)
+            --it;
+        pending.insert (it, { text, due });
+        if (! isTimerRunning())
+            startTimer (15);
     }
 
     void sayLatest (const juce::String& text, int delayMs = 30)
@@ -66,8 +73,9 @@ public:
         if (text.isEmpty())
             return;
         latest = text;
-        latestDue = now() + (juce::uint32) juce::jmax (0, delayMs);
-        startTimer (15);
+        latestDue = now() + (juce::int64) juce::jmax (0, delayMs);
+        if (! isTimerRunning())
+            startTimer (15);
     }
 
     void sayIfChanged (const juce::String& text)
@@ -87,9 +95,9 @@ public:
     }
 
 private:
-    struct Item { juce::String text; juce::uint32 due; };
+    struct Item { juce::String text; juce::int64 due; };
 
-    static juce::uint32 now() { return juce::Time::getMillisecondCounter(); }
+    static juce::int64 now() { return static_cast<juce::int64> (juce::Time::getMillisecondCounterHiRes()); }
 
     void timerCallback() override
     {
@@ -119,7 +127,7 @@ private:
     juce::Component::SafePointer<juce::Component> owner;
     std::deque<Item> pending;
     juce::String latest, lastStatus;
-    juce::uint32 latestDue = 0;
+    juce::int64 latestDue = 0;
 
     JUCE_DECLARE_NON_COPYABLE (Announcer)
 };

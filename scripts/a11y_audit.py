@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import stat
 import sys
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -51,7 +53,7 @@ RULES: dict[str, Rule] = {
         "Speak messages with a11y::announce/Announcer only. Keep description for the shortcut ('Alt+O') and title for the current state."),
     "SPK-08": Rule("warning", "Non-ASCII string literal without UTF-8",
         "A string literal with non-ASCII characters is not wrapped as UTF-8: it becomes garbage on screen and in speech (and juce::String asserts).",
-        "Wrap it in juce::String::fromUTF8 (u8\"...\") or use ASCII (a plain hyphen instead of a dash)."),
+        "Use juce::String::fromUTF8(\"...\") (with /utf-8 on MSVC) or juce::String(L\"...\")."),
     "FOC-04": Rule("warning", "Keyboard focus grabbed in a constructor",
         "grabKeyboardFocus() in a constructor runs before the component is on screen, so it is ignored: the window opens with no focus and keys go to the DAW.",
         "Grab focus once the editor is showing: MessageManager::callAsync with a SafePointer, check isShowing(), then grabKeyboardFocus() and getAccessibilityHandler()->grabFocus()."),
@@ -161,6 +163,13 @@ class Finding:
 
 # ---------------------------------------------------------------- text preparation
 
+RAW_STRING = re.compile(r'(?<!\w)(?P<raw_prefix>(?:u8|[LuU])?)R"(?P<delimiter>[^\s()\\]{0,16})\('
+                        r'(?P<raw_content>.*?)\)(?P=delimiter)"', re.DOTALL)
+STRING_LITERAL = re.compile(RAW_STRING.pattern
+                            + r'''|(?:(?<!\w)(?P<prefix>u8|[LuU]))?"(?P<content>(?:[^"\\\n]|\\.)*)"'''
+                            + r"|(?<!\d)'(?:[^'\\\n]|\\.)*'", re.DOTALL)
+
+
 def blank_code(text: str, keep_strings: bool) -> str:
     """Replace comments (and, unless keep_strings, string contents) with spaces.
     Newlines are kept, so line numbers and character offsets stay valid."""
@@ -184,20 +193,14 @@ def blank_code(text: str, keep_strings: bool) -> str:
                 out.append("  ")
                 i += 2
             continue
-        # Raw string R"delim( ... )delim" (may span lines).
-        if c == "R" and nxt == '"' and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
-            open_paren = text.find("(", i + 2)
-            if open_paren != -1 and open_paren - (i + 2) <= 16:
-                delim = text[i + 2:open_paren]
-                close = text.find(")" + delim + '"', open_paren)
-                if close != -1:
-                    end = close + len(delim) + 2
-                    out.append('R"')
-                    for ch in text[i + 2:end - 1]:
-                        out.append(ch if keep_strings or ch == "\n" else " ")
-                    out.append('"')
-                    i = end
-                    continue
+        if c in "RLuU" and (raw := RAW_STRING.match(text, i)):
+            start_content = i + len(raw.group("raw_prefix")) + 2
+            out.append(text[i:start_content])
+            for ch in text[start_content:raw.end() - 1]:
+                out.append(ch if keep_strings or ch == "\n" else " ")
+            out.append('"')
+            i = raw.end()
+            continue
         # Digit separator 1'000 is not a character literal.
         if c == "'" and i > 0 and text[i - 1].isalnum() and nxt.isalnum() and text[i - 1].isdigit():
             out.append(c)
@@ -234,16 +237,22 @@ def code_line(lines: list[str], number: int) -> str:
     return ""
 
 
+WINDOWS_MACRO = r"JUCE_WINDOWS|_WIN32|_WIN64|JUCE_MSVC|WIN32"
+OTHER_PLATFORM_MACRO = r"JUCE_MAC|__APPLE__|JUCE_IOS|JUCE_LINUX|JUCE_BSD|JUCE_ANDROID|__linux__"
+
+
 def classify_condition(cond: str) -> str:
-    has_win = bool(re.search(r"JUCE_WINDOWS|_WIN32|_WIN64|JUCE_MSVC|\bWIN32\b", cond))
-    has_other = bool(re.search(r"JUCE_MAC|__APPLE__|JUCE_IOS|JUCE_LINUX|JUCE_BSD|JUCE_ANDROID|__linux__", cond))
-    negated = "!" in cond or cond.startswith("ifndef")
-    if has_win and has_other:
-        return "unknown"
-    if has_win:
-        return "other" if negated else "win"
-    if has_other:
-        return "unknown" if negated else "other"
+    def polarities(macros: str) -> set[bool]:
+        atom = rf"\b(?:{macros})\b"
+        test = rf"(?:\bdefined\s*\(\s*{atom}\s*\)|(?:\bdefined\s+)?{atom})"
+        return {cond.startswith("ifndef") or m[1].count("!") % 2 == 1 for m in re.finditer(
+            rf"((?:!\s*)*)(?:\(\s*{test}\s*\)|{test})", cond)}
+
+    win, other = polarities(WINDOWS_MACRO), polarities(OTHER_PLATFORM_MACRO)
+    if win == {False} and not other:
+        return "win"
+    if "||" not in cond and ((win == {True} and not other) or (other == {False} and not win)):
+        return "other"
     return "unknown"
 
 
@@ -257,12 +266,13 @@ def lines_not_built_on_windows(text: str) -> set[int]:
             directive = line[1:].strip()
             if directive.startswith("if"):
                 kind = classify_condition(directive)
-                stack.append({"kind": kind, "had_win": kind == "win"})
+                covers_windows = kind == "win" and not re.search(r"&&|\|\||[=<>]", directive)
+                stack.append({"kind": kind, "had_win": covers_windows})
                 continue
             if directive.startswith("elif") and stack:
                 kind = classify_condition(directive)
                 stack[-1]["kind"] = kind
-                stack[-1]["had_win"] = stack[-1]["had_win"] or kind == "win"
+                stack[-1]["had_win"] |= kind == "win" and not re.search(r"&&|\|\||[=<>]", directive)
                 continue
             if directive.startswith("else") and stack:
                 stack[-1]["kind"] = "other" if stack[-1]["had_win"] else "unknown"
@@ -313,7 +323,10 @@ def skip_ws(code: str, i: int) -> int:
 def find_functions(code: str) -> list[Function]:
     """Function definitions (with bodies), including in-class members and constructors."""
     result: list[Function] = []
+    initializer_end = 0
     for m in FUNC_NAME_RE.finditer(code):
+        if m.start() < initializer_end:
+            continue
         qualified = re.sub(r"\s+", "", m.group(1))
         name = qualified.split("::")[-1]
         if name in CONTROL_WORDS or not name:
@@ -329,14 +342,19 @@ def find_functions(code: str) -> list[Function]:
             if not q:
                 break
             j = skip_ws(code, j + q.end())
-        if j < len(code) and code[j] == ":" and code[j:j + 2] != "::":
+        has_initializers = j < len(code) and code[j] == ":" and code[j:j + 2] != "::"
+        if has_initializers:
             # constructor initializer list: name(args) or name{args}, separated by commas
             j = skip_ws(code, j + 1)
             while j < len(code):
-                ident = re.match(r"[A-Za-z_][\w:<>]*", code[j:])
+                ident = re.match(r"(?:\s*::\s*)?[A-Za-z_]\w*", code[j:])
                 if not ident:
                     break
-                j = skip_ws(code, j + ident.end())
+                while ident:
+                    j = skip_ws(code, j + ident.end())
+                    if j < len(code) and code[j] == "<":
+                        j = skip_ws(code, match_brace(code, j, "<", ">") + 1)
+                    ident = re.match(r"::\s*[A-Za-z_]\w*", code[j:])
                 if j < len(code) and code[j] in "({":
                     j = skip_ws(code, match_brace(code, j, code[j], ")" if code[j] == "(" else "}") + 1)
                 else:
@@ -347,10 +365,37 @@ def find_functions(code: str) -> list[Function]:
                 break
         if j < len(code) and code[j] == "{":
             result.append(Function(name, qualified, m.start(), j, match_brace(code, j)))
+            if has_initializers:
+                initializer_end = j
     return result
 
 
-LAMBDA_RE = re.compile(r"\]\s*(\([^()]*(?:\([^()]*\)[^()]*)*\))?\s*(mutable\s*)?(noexcept\s*)?(->\s*[\w:<>]+\s*)?\{")
+LAMBDA_RE = re.compile(r"\]\s*(?:<[^{};]*?>\s*)?(?:\([^()]*(?:\([^()]*\)[^()]*)*\)\s*)?"
+                       r"(?:(?:mutable|constexpr|consteval)\b\s*)*"
+                       r"(?:noexcept\b\s*(?:\([^()]*\)\s*)?)?(?:->\s*[\w:<>,\s*&]+)?\{")
+
+
+def lambda_captures(code: str, start: int, end: int):
+    while (opening := code.find("[", start, end)) != -1:
+        closing = match_brace(code, opening, "[", "]")
+        start = closing + 1
+        if match := LAMBDA_RE.match(code, closing, end):
+            yield code[opening + 1:closing]
+            start = match_brace(code, match.end() - 1) + 1
+
+
+def captures_raw_this(capture: str) -> bool:
+    start = i = 0
+    while i <= len(capture):
+        if i == len(capture) or capture[i] == ",":
+            if re.fullmatch(r"\s*(?:\*?\s*this|[=&]|\w+\s*(?:=\s*this|\{\s*this\s*\}|\(\s*this\s*\)))\s*",
+                            capture[start:i]):
+                return True
+            start = i + 1
+        elif capture[i] in "([{":
+            i = match_brace(capture, i, capture[i], {"(": ")", "[": "]", "{": "}"}[capture[i]])
+        i += 1
+    return False
 
 
 def lambda_ranges(code: str, start: int, end: int) -> list[tuple[int, int]]:
@@ -380,7 +425,9 @@ def class_ranges(code: str) -> list[tuple[str, int, int, str, int]]:
 # ---------------------------------------------------------------- per-file checks
 
 AUDIO_FORBIDDEN = [
-    ("error", r"\bpostAnnouncement\s*\(|\bannounce\w*\s*\(|\bUiaRaise\w+\s*\(", "speech"),
+    ("error", r"\bpostAnnouncement\s*\(|\bannounce\w*\s*\(|\bUiaRaise\w+\s*\("
+              r"|\bannouncer\s*(?:\.|->)\s*say\s*\(|\bsay(?:Latest|IfChanged)\s*\(", "speech"),
+    ("error", r"\bsetValueNotifyingHost\s*\(", "host notification"),
     ("error", r"\bMessageManager\b|\bcallAsync\s*\(", "message-thread call"),
     ("error", r"\bScoped(Read|Write)?Lock\b|\bstd::(lock_guard|unique_lock|scoped_lock)\b|\.lock\s*\(\s*\)", "lock"),
     ("error", r"\bnew\s+[A-Za-z_]|\bmake_unique\s*<|\bmake_shared\s*<|\.push_back\s*\(|\.emplace_back\s*\(|\.resize\s*\(", "memory allocation"),
@@ -396,6 +443,22 @@ MODAL_CLASS = r"(Modal|Dialog|Browser|Popup|Properties|About|Surface)"
 FRAMEWORK_WIDGET_BASE = r"public\s+(juce::)?(\w*Button|Slider|ComboBox|TextEditor|ListBox|TreeView|TableListBox|Label|Viewport|ScrollBar)\b"
 
 
+KEY_METHOD = re.compile(r"\b(?:bool|auto)\s+(keyPressed|keyStateChanged)\s*\(")
+FOCUS_CALL = re.compile(
+    r"(?:(?<![\w.:>])(?P<receiver>[A-Za-z_]\w*(?:\s*\[[^\[\];]*\]|\s*\([^();]*\))*"
+    r"(?:\s*(?:\.|->)\s*[A-Za-z_]\w*(?:\s*\[[^\[\];]*\]|\s*\([^();]*\))*)*)\s*(?:\.|->)\s*)?"
+    r"\b(?P<method>setAccessible\s*\(\s*false|setWantsKeyboardFocus\s*\(\s*true)\s*\)")
+# A template type followed by a function declarator is not a widget instance.
+WIDGET_TEMPLATE_END = r">(?!\s*(?:>\s*)*(?:(?:const\b|[&*])\s*)*(?:\w+\s*::\s*)*\w+\s*\()"
+
+
+def method_owner(f: Function, classes: list[tuple[str, int, int, str, int]]) -> str:
+    parts = f.qualified.split("::")
+    if len(parts) > 1:
+        return parts[-2]
+    return next((name for name, start, end, _, _ in reversed(classes) if start < f.start < end), "")
+
+
 class FileChecker:
     def __init__(self, path: Path, display: str, text: str, companion: str, project: "ProjectFacts", out: list[Finding]):
         self.path, self.display, self.text = path, display, text
@@ -405,7 +468,7 @@ class FileChecker:
         self.companion = companion
         self.project = project
         self.out = out
-        self.not_windows = lines_not_built_on_windows(text)
+        self.not_windows = lines_not_built_on_windows(self.code)
         self.functions = find_functions(self.code)
         self.classes = class_ranges(self.code)
 
@@ -477,9 +540,9 @@ class FileChecker:
                         self.add("SPK-04", f.body_start + m.start(), "The same function also announces: the message probably stays in the description.")
 
         # SPK-08 non-ASCII literals
-        for m in re.finditer(r'(u8|L|u|U)?"((?:[^"\\\n]|\\.)*)"', self.code_with_strings):
-            literal = m.group(2)
-            if m.group(1) == "u8" or all(ord(ch) < 128 for ch in literal):
+        for m in STRING_LITERAL.finditer(self.code_with_strings):
+            literal = m.group("raw_content") if m.group("raw_prefix") is not None else m.group("content")
+            if m.group("prefix") or m.group("raw_prefix") or not literal or literal.isascii():
                 continue
             before = self.code_with_strings[max(0, m.start() - 60):m.start()]
             if re.search(r"fromUTF8|CharPointer_UTF8|CharPointer_UTF16|\bTRANS\b|NEEDS_TRANS", before):
@@ -497,11 +560,22 @@ class FileChecker:
                     self.add("FOC-04", index)
 
         # FOC-07 focusable but excluded from accessibility (within 3 lines)
-        hidden = [line_of(code, m.start()) for m in re.finditer(r"setAccessible\s*\(\s*false\s*\)", code)]
-        focus_lines = [line_of(code, m.start()) for m in re.finditer(r"setWantsKeyboardFocus\s*\(\s*true\s*\)", code)]
-        for h in hidden:
-            if any(abs(h - f) <= 3 for f in focus_lines):
-                self.out.append(Finding("FOC-07", self.display, h, code_line(self.lines, h)))
+        hidden, focus = [], []
+        for m in FOCUS_CALL.finditer(code):
+            receiver = m.group("receiver")
+            if receiver is None and code[:m.start()].rstrip().endswith((".", "->", "::")):
+                continue  # An unsupported receiver expression is not implicit this.
+            original = self.code_with_strings[m.start("receiver"):m.end("receiver")] if receiver else "this"
+            target = re.sub(STRING_LITERAL.pattern + r"|\s+", lambda token: token[0].strip(), original, flags=re.DOTALL)
+            target = re.sub(r"^this->", "", target)
+            index = m.start("method")
+            calls = hidden if m.group("method").startswith("setAccessible") else focus
+            scope = self.enclosing(index) or next((a for _, a, b, _, _ in reversed(self.classes) if a < index < b), None)
+            calls.append((target, scope, line_of(code, index), index))
+        for target, scope, line, index in hidden:
+            if any(target == other and scope == owner and abs(line - nearby) <= 3
+                   for other, owner, nearby, _ in focus):
+                self.add("FOC-07", index)
 
         # KEY-01 Ctrl and not Command
         reported = set()
@@ -523,8 +597,13 @@ class FileChecker:
                 continue
             if re.search(r"\b(TextEditor|ListBox|Label|\w*Button|ComboBox|Slider)\b", bases):
                 continue  # a widget subclass (About text, browser list), not a screen
-            class_code = code[start:end]
-            if re.search(r"\bkeyPressed\s*\(", class_code) and not re.search(r"\bkeyStateChanged\s*\(", comp):
+            nested = [(a, b) for _, a, b, _, k in self.classes if start < k < end]
+            methods = set()
+            for m in KEY_METHOD.finditer(code, start, end):
+                enclosing = self.enclosing(m.start())
+                if not inside(m.start(), nested) and (enclosing is None or enclosing.body_start < start):
+                    methods.add(m.group(1))
+            if "keyPressed" in methods and "keyStateChanged" not in methods:
                 self.add("KEY-02", keyword)
 
         # KEY-03 mouse without keyboard
@@ -572,7 +651,8 @@ class FileChecker:
             self.add("CTL-01", m.start(), "Icon button: the screen reader has no text to read.")
 
         # CTL-02 slider without text
-        m = re.search(r"\b(juce::)?Slider\s+\w+\s*[;{(]|public\s+(juce::)?Slider\b|<\s*(juce::)?Slider\s*>", code)
+        m = re.search(r"\b(?:juce::)?Slider\s+\w+\s*(?:[;{]|\((?!\s*\)))|public\s+(?:juce::)?Slider\b"
+                      r"|<\s*(?:juce::)?Slider\s*" + WIDGET_TEMPLATE_END, code)
         if m and not re.search(r"SliderAttachment|SliderParameterAttachment|textFromValueFunction|setTextValueSuffix|"
                                r"AccessibilityTextValueInterface|getTextFromValue|TextValueSlider", comp):
             self.add("CTL-02", m.start())
@@ -588,13 +668,13 @@ class FileChecker:
             version = self.project.juce_version
             if "withChecked" not in comp:
                 self.add("CTL-07", m.start())
-            # The detected version has no patch number, so 9.0.0 and 9.0.1 are not caught here.
-            elif version and version < (9, 0) and "notifyToggleChanged" not in comp:
+            elif version and version < (9, 0, 2) and "notifyToggleChanged" not in comp:
                 self.add("CTL-07", m.start(), "JUCE below 9.0.2: valueChanged raises no toggle event, Space stays silent.")
 
         # CTL-09 stock toggleable buttons
-        stock = list(re.finditer(r"\b(?:juce::)?ToggleButton\s+\w+\s*[;{(=\[,]|(?<!AccessibleToggle)<\s*(?:juce::)?ToggleButton\s*>"
-                                 r"|\bnew\s+(?:juce::)?ToggleButton\b", code))
+        stock = list(re.finditer(r"\b(?:juce::)?ToggleButton\s+\w+\s*(?:[;{=\[,]|\((?!\s*\)))"
+                                 r"|(?<!AccessibleToggle)<\s*(?:juce::)?ToggleButton\s*" + WIDGET_TEMPLATE_END
+                                 + r"|\bnew\s+(?:juce::)?ToggleButton\b", code))
         if stock:
             self.add("CTL-09", stock[0].start(), f"{len(stock)} stock ToggleButton uses in this file." if len(stock) > 1 else "")
         has_handler = re.search(r"\bcreateAccessibilityHandler\s*\(", comp)
@@ -607,7 +687,8 @@ class FileChecker:
 
         # CTL-10 Viewport that keeps the focus JUCE gives it
         # A viewport with a title is a deliberate Tab stop (text to scroll with the keyboard).
-        for m in re.finditer(r"\b(?:juce::)?Viewport\s+(\w+)\s*[;{(=]|<\s*(?:juce::)?Viewport\s*>\s*(\w+)", code):
+        for m in re.finditer(r"\b(?:juce::)?Viewport\s+(\w+)\s*(?:[;{=]|\((?!\s*\)))"
+                             r"|<\s*(?:juce::)?Viewport\s*" + WIDGET_TEMPLATE_END + r"\s*(\w+)", code):
             name = m.group(1) or m.group(2)
             if not re.search(rf"\b{name}\s*(?:\.|->)\s*(?:setWantsKeyboardFocus\s*\(\s*false|setTitle\s*\()", comp):
                 self.add("CTL-10", m.start())
@@ -645,8 +726,7 @@ class FileChecker:
 
         # RT-01 audio thread
         for f in self.functions_named(r"processBlock|processBlockBypassed|renderNextBlock|process|processSample|processStereo"):
-            if f.name in ("process", "processSample", "processStereo") and "AudioBuffer" not in self.code[f.start:f.body_start] \
-                    and "ProcessContext" not in self.code[f.start:f.body_start]:
+            if f.name == "process" and not re.search(r"\b(?:AudioBuffer|ProcessContext\w*)\b", code[f.start:f.body_start]):
                 continue
             body = self.body(f)
             for level, pattern, what in AUDIO_FORBIDDEN:
@@ -655,17 +735,8 @@ class FileChecker:
 
         # RT-02 async lambdas with raw this
         for m in re.finditer(ASYNC_CALLS, code):
-            window = code[m.end():m.end() + 400]
-            bracket = window.find("[")
-            if bracket < 0 or window[:bracket].count(";") > 0:
-                continue
-            close = window.find("]", bracket)
-            if close < 0:
-                continue
-            captures = [c.strip() for c in window[bracket + 1:close].split(",")]
-            if any("SafePointer" in c or c.lower().startswith(("safe", "weak")) for c in captures):
-                continue
-            if any(c in ("this", "=", "&", "*this") for c in captures):
+            end = match_brace(code, m.end() - 1, "(", ")")
+            if any(captures_raw_this(capture) for capture in lambda_captures(code, m.end(), end)):
                 self.add("RT-02", m.start())
 
         # RT-03 deleting or rebuilding inside keyPressed (not deferred)
@@ -683,7 +754,7 @@ class FileChecker:
         # RT-05 ComboBox repopulation with notifications
         for f in self.functions:
             body = self.body(f)
-            if re.search(r"\.clear\s*\(", body) and re.search(r"\baddItem\s*\(", body):
+            if re.search(r"(?:\.|->)\s*clear\s*\(", body) and re.search(r"\baddItem\s*\(", body):
                 for m in re.finditer(r"\bsetSelected(Id|ItemIndex)\s*\(", body):
                     close = match_brace(body, m.end() - 1, "(", ")")
                     if "dontSendNotification" not in body[m.end():close]:
@@ -696,6 +767,7 @@ class FileChecker:
             self.add("RT-06", m.start())
 
         # RT-09 editor resized before its children exist (LB-303 TEST1.2)
+        resized_by_class = None
         for f in self.functions:
             if not self.is_constructor(f) or not ("Editor" in f.qualified or "AudioProcessorEditor" in comp):
                 continue
@@ -705,7 +777,15 @@ class FileChecker:
             if not sizing:
                 continue
             # Objects created after the first sizing call that resized() actually uses.
-            resized = "".join(self.body(r) for r in self.functions_named(r"resized"))
+            if resized_by_class is None:
+                resized_by_class = {}
+                paired_code = comp if code in comp else code + "\n" + comp
+                classes = class_ranges(paired_code)
+                for r in find_functions(paired_code):
+                    if r.name == "resized":
+                        owner = method_owner(r, classes)
+                        resized_by_class.setdefault(owner, []).append(paired_code[r.body_start:r.body_end])
+            resized = "\n".join(resized_by_class.get(method_owner(f, self.classes), []))
             late = [c.group(1) or c.group(2) for c in re.finditer(r"(\w+)\s*=\s*(?:std::make_unique\s*<|new\s+\w)|(\w+)\s*\.reset\s*\(\s*new\b", body)
                     if not inside(c.start(), lambdas) and c.start() > sizing[0].start()]
             used = [name for name in late if name and re.search(r"\b" + re.escape(name) + r"\b", resized)]
@@ -735,7 +815,7 @@ class ProjectFacts:
     reported_menu_title: bool = False
     declared_iids: set = field(default_factory=set)
     direct_uia: bool = False
-    juce_version: tuple | None = None
+    juce_version: tuple[int, int, int] | None = None
     juce_version_source: str = ""
 
 
@@ -749,13 +829,15 @@ def juce_hash(identifier: str) -> int:
     return h & 0x7FFFFFFF
 
 
+# The first argument must be a complete literal, not part of an expression.
+ID_LITERAL = r'\s*"((?:[^"\\\n]|\\.)*)"(?=\s*[,)}])'
 PARAM_ID_PATTERNS = [
-    r"\bParameterID\s*[{(]\s*\"([^\"]+)\"",
-    r"\bAudioParameter(?:Float|Int|Bool|Choice)\s*>\s*\(\s*\"([^\"]+)\"",
-    r"\bnew\s+(?:juce::)?AudioParameter(?:Float|Int|Bool|Choice)\s*\(\s*\"([^\"]+)\"",
+    r"\bParameterID\s*[{(]" + ID_LITERAL,
+    r"\bAudioParameter(?:Float|Int|Bool|Choice)\s*>\s*\(" + ID_LITERAL,
+    r"\bnew\s+(?:juce::)?AudioParameter(?:Float|Int|Bool|Choice)\s*\(" + ID_LITERAL,
 ]
 
-GROUP_ID_PATTERN = r"\bAudioProcessorParameterGroup\s*(?:>\s*|[A-Za-z_]\w*\s*)?[({]\s*\"([^\"]*)\""
+GROUP_ID_PATTERN = r"\bAudioProcessorParameterGroup\s*(?:>\s*|[A-Za-z_]\w*\s*)?[({]" + ID_LITERAL
 
 
 def collect_param_ids(display: str, text: str, ids: list[tuple[str, str, int]]) -> None:
@@ -790,6 +872,10 @@ def check_group_ids(ids: list[tuple[str, str, int]], out: list[Finding]) -> None
             continue
         first_by_id[gid] = (path, line)
         h = juce_hash(gid)
+        if re.fullmatch(r"[0-9]+", gid):
+            out.append(Finding("PAR-01", path, line, "", f"Parameter group ID '{gid}' is all digits and may conflict with numeric VST3 unit IDs."))
+        if h == 0:
+            out.append(Finding("PAR-01", path, line, "", f"Parameter group ID '{gid}' hashes to 0, the reserved VST3 kRootUnitId."))
         if h in first_by_hash and first_by_hash[h][0] != gid:
             other, p0, l0 = first_by_hash[h]
             out.append(Finding("PAR-01", path, line, "", f"Parameter group IDs '{gid}' and '{other}' ({p0}:{l0}) have the same VST3 unit hash {h}."))
@@ -801,6 +887,9 @@ def check_param_ids(ids: list[tuple[str, str, int]], out: list[Finding], source_
     first_by_id: dict[str, tuple[str, int]] = {}
     first_by_hash: dict[int, tuple[str, str, int]] = {}
     for pid, path, line in ids:
+        if not pid:
+            out.append(Finding("PAR-01", path, line, "", f"Empty parameter ID{source_note}."))
+            continue
         if pid in first_by_id:
             p0, l0 = first_by_id[pid]
             out.append(Finding("PAR-01", path, line, "", f"ID '{pid}' is also created at {p0}:{l0}{source_note}."))
@@ -814,48 +903,90 @@ def check_param_ids(ids: list[tuple[str, str, int]], out: list[Finding], source_
             first_by_hash.setdefault(h, (pid, path, line))
 
 
-def read_param_id_file(path: Path) -> list[str]:
-    text = path.read_text(encoding="utf-8", errors="replace")
+def read_param_id_file(path: Path) -> list[tuple[str, int]]:
+    text = path.read_text(encoding="utf-8-sig")
     try:
-        data = json.loads(text)
-    except ValueError:
-        return [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
-    found: list[str] = []
+        json.loads(text)
+    except json.JSONDecodeError:
+        if path.suffix.lower() == ".json":
+            raise
+        return [(line.strip(), number) for number, line in enumerate(text.splitlines(), 1)
+                if line.strip() and not line.lstrip().startswith("#")]
+
+    # Walk validated tokens to retain the position of each string value.
+    def tokens_with_lines():
+        line, offset = 1, 0
+        for m in re.finditer(r'"(?:[^"\\]|\\.)*"|[\[\]{},:]|[^\s\[\]{},:"]+', text):
+            line += text.count("\n", offset, m.start())
+            offset = m.start()
+            yield m.group(), line
+
+    tokens = iter(tokens_with_lines())
+
+    def located_value(token: str, line: int):
+        if token.startswith('"'):
+            return json.loads(token), line
+        if token == "[":
+            items = []
+            while (item := next(tokens))[0] != "]":
+                if item[0] != ",":
+                    items.append(located_value(*item))
+            return items
+        if token == "{":
+            fields = {}
+            while (key := next(tokens)[0]) != "}":
+                if key != ",":
+                    next(tokens)  # Colon.
+                    fields[json.loads(key)] = located_value(*next(tokens))
+            return fields
+        return None
 
     def walk(node):
-        if isinstance(node, str):
-            found.append(node)
+        if isinstance(node, tuple):
+            yield node
         elif isinstance(node, list):
             for item in node:
-                walk(item)
+                yield from walk(item)
         elif isinstance(node, dict):
             for key in ("id", "paramID", "parameterID", "ID"):
-                if isinstance(node.get(key), str):
-                    found.append(node[key])
+                if isinstance(node.get(key), tuple):
+                    yield node[key]
                     return
             for value in node.values():
                 if isinstance(value, (list, dict)):
-                    walk(value)
-    walk(data)
-    return found
+                    yield from walk(value)
+
+    return list(walk(located_value(*next(tokens))))
+
+
+def juce_version_macros(text: str) -> tuple[int, int, int] | None:
+    versions = dict(re.findall(r"#define\s+JUCE_(MAJOR|MINOR|BUILD|PATCH)_VERSION\s+(\d+)", text))
+    if "MAJOR" in versions and "MINOR" in versions:
+        return int(versions["MAJOR"]), int(versions["MINOR"]), int(versions.get("BUILD", versions.get("PATCH", "0")))
+    return None
 
 
 def detect_juce_version(path: Path, display: str, text: str, facts: ProjectFacts) -> None:
     if facts.juce_version:
         return
+    if path.name == "CMakeLists.txt" or path.suffix.lower() == ".cmake":
+        variables = dict(re.findall(r'\bset\s*\(\s*(\w+)\s+"?(v?\d+(?:\.\d+){1,2})"?\s*\)', text, re.IGNORECASE))
+        text = re.sub(r"\$\{(\w+)\}", lambda m: variables.get(m.group(1), m.group()), text)
+    version = r"(\d+)\.(\d+)(?:\.(\d+))?"
     patterns = [
-        r"FetchContent_Declare\s*\(\s*JUCE[^)]*?GIT_TAG\s+v?(\d+)\.(\d+)",
-        r"juce-framework/JUCE[#@]v?(\d+)\.(\d+)",
-        r"find_package\s*\(\s*JUCE\s+(\d+)\.(\d+)",
-        r"jucerVersion=\"(\d+)\.(\d+)",
-        r"#define\s+JUCE_MAJOR_VERSION\s+(\d+)[\s\S]*?#define\s+JUCE_MINOR_VERSION\s+(\d+)",
+        r'FetchContent_Declare\s*\(\s*JUCE[^)]*?\bGIT_TAG\s+"?v?' + version,
+        r"juce-framework/JUCE[#@]v?" + version,
+        r'find_package\s*\(\s*JUCE\s+"?' + version,
+        r'jucerVersion="' + version,
     ]
     for pattern in patterns:
-        m = re.search(pattern, text, re.IGNORECASE)
-        if m:
-            facts.juce_version = (int(m.group(1)), int(m.group(2)))
-            facts.juce_version_source = display
-            return
+        if m := re.search(pattern, text, re.IGNORECASE):
+            facts.juce_version = (int(m[1]), int(m[2]), int(m[3] or 0))
+            break
+    else:
+        facts.juce_version = juce_version_macros(text)
+    if facts.juce_version:
+        facts.juce_version_source = display
 
 
 def check_build_file(display: str, text: str, out: list[Finding], facts: ProjectFacts, is_jucer: bool) -> None:
@@ -877,33 +1008,42 @@ def check_build_file(display: str, text: str, out: list[Finding], facts: Project
 
 # ---------------------------------------------------------------- driver
 
+def read_source(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError) as error:
+        raise ValueError(f"Cannot read {path}: {error}") from error
+
+
 def iter_files(roots: list[Path], include_third_party: bool):
+    def raise_walk_error(error):
+        raise error
+
     for root in roots:
-        if root.is_file():
+        if not stat.S_ISDIR(root.stat().st_mode):
             yield root
             continue
-        for path in sorted(root.rglob("*")):
-            if not path.is_file():
-                continue
-            parts = [p.lower() for p in path.relative_to(root).parts[:-1]]
-            if not include_third_party and any(p in SKIP_DIRS for p in parts):
-                continue
-            suffix = path.suffix.lower()
-            if suffix in SOURCE_EXTENSIONS or path.name == "CMakeLists.txt" or suffix in (".cmake", ".jucer"):
-                yield path
+        found = []
+        for directory, subdirs, names in os.walk(root, onerror=raise_walk_error):
+            if not include_third_party:
+                subdirs[:] = [name for name in subdirs if name.lower() not in SKIP_DIRS]
+            for name in names:
+                path = Path(directory, name)
+                suffix = path.suffix.lower()
+                if suffix in SOURCE_EXTENSIONS or name == "CMakeLists.txt" or suffix in (".cmake", ".jucer"):
+                    if stat.S_ISREG(path.stat().st_mode):
+                        found.append(path)
+        yield from sorted(found)
 
 
-def juce_header_version(roots: list[Path]) -> tuple[tuple[int, int] | None, str]:
+def juce_header_version(roots: list[Path]) -> tuple[tuple[int, int, int] | None, str]:
     """Look for JUCE's own version header even inside skipped third-party folders."""
     for root in roots:
         if root.is_file():
             continue
         for header in root.rglob("juce_StandardHeader.h"):
-            text = header.read_text(encoding="utf-8", errors="replace")
-            major = re.search(r"#define\s+JUCE_MAJOR_VERSION\s+(\d+)", text)
-            minor = re.search(r"#define\s+JUCE_MINOR_VERSION\s+(\d+)", text)
-            if major and minor:
-                return (int(major.group(1)), int(minor.group(1))), str(header)
+            if version := juce_version_macros(read_source(header)):
+                return version, str(header)
     return None, ""
 
 
@@ -975,17 +1115,12 @@ def main(argv: list[str]) -> int:
         list_rules()
         return 0
     if not args.paths:
-        print("No paths given. Example: python a11y_audit.py Source CMakeLists.txt (see --help).")
+        print("No paths given. Example: python a11y_audit.py Source CMakeLists.txt (see --help).", file=sys.stderr)
         return 2
 
-    roots = [Path(p) for p in args.paths]
-    missing = [str(p) for p in roots if not p.exists()]
-    if missing:
-        print("Path not found: " + ", ".join(missing) + ". Give an existing folder or file.")
-        return 2
     unknown = [r for r in (args.skip + "," + args.only).split(",") if r.strip() and r.strip() not in RULES]
     if unknown:
-        print("Unknown rule ID: " + ", ".join(unknown) + ". See --list-rules.")
+        print("Unknown rule ID: " + ", ".join(unknown) + ". See --list-rules.", file=sys.stderr)
         return 2
 
     cwd = Path.cwd().resolve()
@@ -997,14 +1132,20 @@ def main(argv: list[str]) -> int:
             return path.as_posix()
 
     sources, builds = [], []
-    for path in iter_files(roots, args.include_third_party):
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError as error:
-            print(f"Cannot read {path}: {error}")
-            continue
-        is_build = path.name == "CMakeLists.txt" or path.suffix.lower() in (".cmake", ".jucer")
-        (builds if is_build else sources).append((path, display(path), text))
+    try:
+        roots = list(dict.fromkeys(Path(p).resolve(strict=True) for p in args.paths))
+        explicit_files = {p for p in roots if p.is_file()}
+        scanned = set()
+        for path in iter_files(roots, args.include_third_party):
+            canonical = path.resolve()
+            if canonical in scanned:
+                continue
+            scanned.add(canonical)
+            is_build = path.name == "CMakeLists.txt" or path.suffix.lower() in (".cmake", ".jucer")
+            (builds if is_build else sources).append((canonical, display(path), read_source(path)))
+    except (OSError, RuntimeError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 2
 
     facts = ProjectFacts()
     blanked = {}
@@ -1018,15 +1159,24 @@ def main(argv: list[str]) -> int:
         detect_juce_version(path, shown, text, facts)
     for path, shown, text in builds:
         detect_juce_version(path, shown, text, facts)
-    if not facts.juce_version:
-        version, source = juce_header_version(roots)
-        if version:
-            facts.juce_version, facts.juce_version_source = version, display(Path(source))
-
     companions: dict[tuple[Path, str], str] = {}
-    for path, shown, text in sources:
-        key = (path.parent, path.stem.lower())
-        companions[key] = companions.get(key, "") + "\n" + blanked[shown]
+    try:
+        if not facts.juce_version:
+            version, source = juce_header_version(roots)
+            if version:
+                facts.juce_version, facts.juce_version_source = version, display(Path(source))
+
+        for path, shown, text in sources:
+            key = (path.parent, path.stem.lower())
+            companions[key] = companions.get(key, "") + "\n" + blanked[shown]
+            if path in explicit_files and path.suffix.lower() in SOURCE_EXTENSIONS:
+                for extension in (".cpp", ".h"):
+                    sibling = path.with_suffix(extension)
+                    if sibling.is_file() and sibling.resolve() not in scanned:
+                        companions[key] += "\n" + blank_code(read_source(sibling), keep_strings=False)
+    except (OSError, RuntimeError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 2
 
     findings: list[Finding] = []
     for path, shown, text in sources:
@@ -1034,9 +1184,9 @@ def main(argv: list[str]) -> int:
     for path, shown, text in builds:
         check_build_file(shown, text, findings, facts, path.suffix.lower() == ".jucer")
 
-    if facts.juce_version and facts.juce_version < (6, 1):
-        findings.append(Finding("BLD-02", facts.juce_version_source, 1, "",
-                                f"Detected JUCE {facts.juce_version[0]}.{facts.juce_version[1]}."))
+    if facts.juce_version and facts.juce_version < (6, 1, 0):
+        version = ".".join(map(str, facts.juce_version))
+        findings.append(Finding("BLD-02", facts.juce_version_source, 1, "", f"Detected JUCE {version}."))
 
     param_ids: list[tuple[str, str, int]] = []
     group_ids: list[tuple[str, str, int]] = []
@@ -1045,15 +1195,21 @@ def main(argv: list[str]) -> int:
         collect_group_ids(shown, text, group_ids)
     check_param_ids(param_ids, findings)
     check_group_ids(group_ids, findings)
-    extra_ids_count = 0
+    extra_ids: list[tuple[str, str, int]] = []
+    manifests = set()
     for id_file in args.param_ids:
         p = Path(id_file)
-        if not p.exists():
-            print(f"Parameter ID file not found: {id_file}.")
+        try:
+            canonical = p.resolve(strict=True)
+            if canonical in manifests:
+                continue
+            manifests.add(canonical)
+            extra_ids.extend((pid, display(p), line) for pid, line in read_param_id_file(p))
+        except (OSError, RuntimeError, ValueError) as error:
+            print(f"Cannot read parameter ID file {p}: {error}", file=sys.stderr)
             return 2
-        ids = read_param_id_file(p)
-        extra_ids_count += len(ids)
-        check_param_ids([(pid, display(p), n + 1) for n, pid in enumerate(ids)], findings, " (from --param-ids)")
+    extra_ids_count = len(extra_ids)
+    check_param_ids(extra_ids, findings, " (from --param-ids)")
 
     skip = {r.strip() for r in args.skip.split(",") if r.strip()}
     only = {r.strip() for r in args.only.split(",") if r.strip()}
@@ -1077,7 +1233,7 @@ def main(argv: list[str]) -> int:
     visible = sorted((f for f in shown_findings if LEVELS[f.level] <= limit),
                      key=lambda f: (LEVELS[f.level], f.path, f.line, f.rule))
     counts = {level: sum(1 for f in shown_findings if f.level == level) for level in LEVELS}
-    version_text = (f"{facts.juce_version[0]}.{facts.juce_version[1]} (from {facts.juce_version_source})"
+    version_text = (".".join(map(str, facts.juce_version)) + f" (from {facts.juce_version_source})"
                     if facts.juce_version else "not detected")
 
     if args.format == "json":

@@ -37,7 +37,8 @@ public:
                           .addAction (juce::AccessibilityActionType::press, [&b] { b.triggerClick(); })
                           .addAction (juce::AccessibilityActionType::toggle, [&b]
                           {
-                              if (b.isEnabled()) // same check as JUCE's own handler
+                              const bool isRadio = b.getRadioGroupId() != 0;
+                              if (b.isEnabled() && ! (isRadio && b.getToggleState())) // matches JUCE's stock handler
                                   b.setToggleState (! b.getToggleState(), juce::sendNotification);
                           })),
                   button (b)
@@ -74,7 +75,14 @@ protected:
     {
         ButtonType::clicked();
         if (this->isToggleable())
-            notifyToggleChanged (*this, this->getToggleState());
+        {
+            // Defer until after onClick / Button::Listener callbacks finish updating state.
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<AccessibleToggle> (this)]
+            {
+                if (safe != nullptr && safe->isToggleable())
+                    notifyToggleChanged (*safe, safe->getToggleState());
+            });
+        }
     }
 };
 

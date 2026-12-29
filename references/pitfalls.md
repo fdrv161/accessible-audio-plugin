@@ -6,9 +6,9 @@ the defects in the listed order (most likely first). IDs are in audit-checklist.
 ## How to get a precise report
 
 Ask the user (blind users can do all of this with the keyboard):
-- Windows version, DAW and version, plugin version and format (VST3 or CLAP),
+- Windows or macOS version, DAW and version, plugin version and format (VST3, CLAP, or AU),
   plugin window docked in the FX chain or floating.
-- Screen reader and version; OSARA version if REAPER.
+- Screen reader and version (NVDA, JAWS, Narrator, or VoiceOver); OSARA version if REAPER.
 - Exact steps, what they expected to hear, what they heard. NVDA's Speech Viewer
   (NVDA menu, Tools, Speech Viewer) shows the exact spoken text to copy.
 - For a silent or wrong element: NVDA's command "Copies developer info for the

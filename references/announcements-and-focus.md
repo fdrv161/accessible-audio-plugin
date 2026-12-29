@@ -89,12 +89,13 @@ extra events.
 ### Entry context, then row reading
 
 LJuno-116, LB-303 and LR-608 give an element a detailed title and description for a
-moment when it receives focus ("Value. Cutoff", "Alt+V"), so NVDA announces where the
-user is and how to come back; 150 to 220 ms later they shrink to the short row, so
-navigation and NVDA+Up Arrow say only the useful part. This is the one allowed
-exception to "do not change titles while navigating": only on focus entry, never with
-messages, and always verified by ear (timers make it fragile). Keep shortcuts in the
-description of the area's entry point, not repeated on every element (LR-608).
+moment when it receives focus (for example `"Value. Cutoff"` plus the screen's return
+shortcut), so NVDA announces where the user is and how to come back; 150 to 220 ms later
+they shrink to the short row, so navigation and NVDA+Up Arrow say only the useful part.
+This is the one allowed exception to "do not change titles while navigating": only on
+focus entry, never with messages, and always verified by ear (timers make it fragile).
+Keep shortcuts in the description of the area's entry point, not repeated on every
+element (LR-608).
 
 ### Slider values
 
@@ -110,7 +111,7 @@ ParameterOverlay. At minimum set `textFromValueFunction` with units.
   Cutoff has the value of 1200 hertz".
 - **Navigation:** "Name, value". **Value change:** only the value.
   **Context change** (slot, page, mode): context + current row ("Slot 4, Snare. Level,
-  -3 dB"; "F2, Sample Parameters. Velocity Low, 1").
+  -3 dB"; "Filter. Cutoff, 1200 Hz").
 - **Entering a screen:** focus speaks the element; add at most one short context phrase
   that the element does not say ("5 loaded slots").
 - **Numbers:** no trailing zeros ("10%"); a sign for bipolar values ("+3 dB"); units
@@ -173,8 +174,10 @@ Rules:
   editor `hasKeyboardFocus(true)` (DLG-05).
 - **Menu window name.** Override `preparePopupMenuWindow` in your LookAndFeel and call
   `window.setTitle("Choose Help language")`; otherwise NVDA says just "menu".
-- **Space.** On the main screen return false for Space so the DAW transport works
-  (KEY-07).
+- **Space.** Decide deliberately (KEY-07, keyboard-model.md): either let Space pass to
+  the DAW transport everywhere (activating buttons with Enter only, as Surge XT does) or
+  pass it to the DAW on the main screen while buttons/check boxes take Space when
+  focused. Never leak Space unintentionally from modal screens.
 - **"Send all keyboard input to plug-in"** (REAPER FX window option) helps when REAPER
   still grabs keys; mention it in the plugin help.
 - **NVDA+T** reads the title of the active window, which is REAPER's FX window, not the

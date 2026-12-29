@@ -58,14 +58,6 @@ every area first.
   announceSelectedValueChanged).
 - Seen in: LSampler-24 TEST39, TEST55, TEST125; LB-303 TEST1.5, TEST2.4.6.
 
-### SPK-12
-**Window name read twice on entry.** Minor. Manual.
-- Hears: the plugin name twice when focus enters the plugin window.
-- Cause: REAPER already names the FX window; a named editor root repeats it.
-- Fix: return `createIgnoredAccessibilityHandler (*this)` from the editor's
-  createAccessibilityHandler(): children stay accessible, the root is not announced
-  (LJuno-116, LB-303). Check that initial focus still lands on the first control.
-
 ### SPK-04
 **Message stuck in title or description.** Major. Script.
 - Hears: an old message ("Loop On", "Help file unavailable") every time the user
@@ -103,7 +95,9 @@ every area first.
 **Garbage characters.** Major. Script.
 - Hears and sees: mojibake instead of "—", "•", "×", or Cyrillic.
 - Cause: non-ASCII literals without UTF-8; juce::String(const char*) expects ASCII.
-- Fix: juce::String::fromUTF8 (u8"...") or plain ASCII ("-" instead of "—").
+- Fix: `juce::String::fromUTF8 ("...")` (with `/utf-8` on MSVC; avoid `u8"..."` in C++20
+  where it has type `const char8_t*`), `juce::String (L"...")`, or plain ASCII ("-"
+  instead of "—").
 - Seen in: LSampler-24 TEST47.
 
 ### SPK-09
@@ -126,6 +120,15 @@ every area first.
 - Fix: ScreenReaderAnnouncer detects jhook.dll / dolwinhk.dll and uses OSARA's MSAA
   name-change fallback (unverified inside JUCE windows: test with JAWS; if silent,
   report it honestly as a limitation).
+
+### SPK-12
+**Window name read twice on entry.** Minor. Manual.
+- Hears: the plugin name twice when focus enters the plugin window.
+- Cause: REAPER already names the FX window; a named editor root repeats it.
+- Fix: return `createIgnoredAccessibilityHandler (*this)` from the editor's
+  `createAccessibilityHandler()`: children stay accessible, the root is not announced
+  (LJuno-116, LB-303). Check that initial focus lands on a real child control rather
+  than resting on the ignored root itself (otherwise it conflicts with FOC-01 / FOC-07).
 
 ## FOC: focus
 

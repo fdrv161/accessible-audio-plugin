@@ -63,10 +63,11 @@ public:
     }
 
     // Call from the host-parameter listener (on the message thread) to show a host change.
+    // dontSendNotification prevents host automation from spamming UIA valueChanged (SPK-09).
     void setFromHost (double value)
     {
         const juce::ScopedValueSetter<bool> guard (syncingFromHost, true);
-        setValue (value, juce::sendNotificationSync);
+        setValue (value, juce::dontSendNotification);
     }
 
     bool keyPressed (const juce::KeyPress& key) override
@@ -94,10 +95,11 @@ public:
         if (a11y::is (key, KP::homeKey))     { setValue (getMinimum(), juce::sendNotificationSync); return true; }
         if (a11y::is (key, KP::endKey))      { setValue (getMaximum(), juce::sendNotificationSync); return true; }
 
-        if ((a11y::is (key, KP::backspaceKey) || a11y::is (key, KP::deleteKey)) && ! std::isnan (defaultValue))
+        if (a11y::is (key, KP::backspaceKey) || a11y::is (key, KP::deleteKey))
         {
-            setValue (defaultValue, juce::sendNotificationSync);
-            return true;
+            if (! std::isnan (defaultValue))
+                setValue (defaultValue, juce::sendNotificationSync);
+            return true; // always consume so Delete/Backspace never leak to the DAW
         }
 
         return false; // other keys go to the parent/editor
@@ -122,8 +124,10 @@ public:
             TextValueSlider& slider;
         };
 
+        auto actions = juce::AccessibilityActions().addAction (juce::AccessibilityActionType::showMenu,
+                                                               [this] { if (onContextMenu) onContextMenu(); });
         return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::slider,
-            juce::AccessibilityActions{},
+            std::move (actions),
             juce::AccessibilityHandler::Interfaces { std::make_unique<TextValue> (*this) });
     }
 
@@ -139,12 +143,18 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TextValueSlider)
 };
 
-// Example of a strict parser: a whole finite number in range; a trailing "dB" is allowed.
+// Example of a strict parser (<cstdlib>): a finite number in range; trailing "dB" allowed.
 //   slider.parse = [&slider] (const juce::String& text, double& out)
 //   {
-//       auto t = text.trim().toLowerCase().replace ("db", "").trim();
-//       if (t.isEmpty() || ! t.containsOnly ("+-0123456789.")) return false;
-//       const double v = t.getDoubleValue();
-//       if (! std::isfinite (v) || v < slider.getMinimum() || v > slider.getMaximum()) return false;
+//       auto t = text.trim();
+//       if (t.containsChar (',') && ! t.containsChar ('.') && t.indexOfChar (',') == t.lastIndexOfChar (','))
+//           t = t.replaceCharacter (',', '.');
+//       const auto utf8 = t.toRawUTF8();
+//       char* endPtr = nullptr;
+//       const double v = std::strtod (utf8, &endPtr);
+//       if (endPtr == utf8 || ! std::isfinite (v)) return false;
+//       const auto suffix = juce::String::fromUTF8 (endPtr).trim();
+//       if (suffix.isNotEmpty() && ! suffix.equalsIgnoreCase ("db")) return false;
+//       if (v < slider.getMinimum() || v > slider.getMaximum()) return false;
 //       out = v; return true;
 //   };

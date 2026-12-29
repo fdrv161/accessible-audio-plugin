@@ -53,19 +53,40 @@ inline juce::juce_wchar searchCharacter (const juce::KeyPress& k)
     if (m.isCtrlDown() || m.isAltDown() || m.isCommandDown())
         return 0;
 
+    using KP = juce::KeyPress;
     const int code = k.getKeyCode();
-    if (code >= juce::KeyPress::F1Key && code <= juce::KeyPress::F12Key)
+    if (code >= KP::F1Key && code <= KP::F35Key)
         return 0;
     if (isContextMenuKey (k))
         return 0;
 
-    const bool letterOrDigit = (code >= 'A' && code <= 'Z') || (code >= 'a' && code <= 'z') || (code >= '0' && code <= '9');
-    if (m.isShiftDown() && letterOrDigit)
-        return juce::CharacterFunctions::toLowerCase ((juce::juce_wchar) code);
+    // Exclude navigation and editing keys before any fallback: on some backends their
+    // virtual key codes overlap ASCII punctuation (e.g. Right == '\'', Delete == '.').
+    if (code == KP::spaceKey || code == KP::escapeKey || code == KP::returnKey || code == KP::tabKey
+        || code == KP::deleteKey || code == KP::backspaceKey || code == KP::insertKey
+        || code == KP::upKey || code == KP::downKey || code == KP::leftKey || code == KP::rightKey
+        || code == KP::pageUpKey || code == KP::pageDownKey || code == KP::homeKey || code == KP::endKey
+        || code == KP::playKey || code == KP::stopKey || code == KP::fastForwardKey || code == KP::rewindKey)
+        return 0;
 
     const auto typed = k.getTextCharacter();
+    const bool asciiDigit = code >= '0' && code <= '9';
+    const bool asciiLetter = (code >= 'A' && code <= 'Z') || (code >= 'a' && code <= 'z');
+
+    // Check Unicode letters first so Shift+letter backward search works on non-Latin
+    // layouts (e.g. Cyrillic) where the key code is Latin but the typed char is localized.
     if (typed >= 33 && typed != 127 && typed < 0x110000)
+    {
+        if (juce::CharacterFunctions::isLetter (typed))
+            return juce::CharacterFunctions::toLowerCase (typed);
+        // Shift+digit types '!', '@', etc.: use the underlying digit for backward search.
+        if (m.isShiftDown() && asciiDigit)
+            return (juce::juce_wchar) code;
         return juce::CharacterFunctions::toLowerCase (typed);
+    }
+
+    if (m.isShiftDown() && (asciiLetter || asciiDigit))
+        return juce::CharacterFunctions::toLowerCase ((juce::juce_wchar) code);
 
     if (typed == 0 && code < 0x10000
         && juce::String (".,-_/\\;:[=+'`0123456789").containsChar ((juce::juce_wchar) code))

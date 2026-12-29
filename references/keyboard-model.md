@@ -166,8 +166,8 @@ by every control):
 1. A background operation is running: consume everything except Escape.
 2. A modal screen is open (About, properties, browser, editor): give it the key and
    return true.
-3. Global commands of the current context (Alt+letters), each with an explicit list of
-   screens where it is allowed.
+3. Global commands of the current context (your plugin's documented shortcuts), each with
+   an explicit list of screens where it is allowed.
 4. Value mode / entry field keys.
 5. Grid / list navigation and letter search.
 6. At the end of a screen that owns the keyboard: `return true` (consume). On the main

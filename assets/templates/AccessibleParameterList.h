@@ -39,7 +39,8 @@ public:
 
     std::function<void (juce::RangedAudioParameter&)> onContextMenu;
 
-    // Collect parameters from the processor tree; group = full sub-group path ("Osc 1 / Filter").
+    // Collect RangedAudioParameters from the processor tree; group = full sub-group path
+    // ("Osc 1 / Filter"). Custom non-RangedAudioParameter subclasses are skipped.
     static std::vector<Entry> fromProcessor (juce::AudioProcessor& processor)
     {
         std::vector<Entry> result;
@@ -48,8 +49,15 @@ public:
     }
 
     explicit AccessibleParameterList (std::vector<Entry> entriesToUse)
-        : entries (std::move (entriesToUse))
     {
+        entries.reserve (entriesToUse.size());
+        for (auto& entry : entriesToUse)
+        {
+            jassert (entry.parameter != nullptr);
+            if (entry.parameter != nullptr)
+                entries.push_back (std::move (entry));
+        }
+
         setName ("Parameters");
         setWantsKeyboardFocus (true);
 
@@ -58,9 +66,10 @@ public:
         entryField.setMultiLine (false);
         entryField.setSelectAllWhenFocused (true);
         entryField.setEscapeAndReturnKeysConsumed (true);
-        entryField.onReturnKey = [this] { finishEntry (true); };
-        entryField.onEscapeKey = [this] { finishEntry (false); };
-        entryField.onFocusLost = [this] { if (entryField.isVisible()) finishEntry (false); };
+        entryField.onReturnKey = [this] { finishEntry (true, true); };
+        entryField.onEscapeKey = [this] { finishEntry (false, true); };
+        // Leaving the field via Tab, Alt+Tab or mouse click cancels without stealing focus back.
+        entryField.onFocusLost = [this] { if (entryField.isVisible() && ! finishingEntry) finishEntry (false, false); };
 
         startTimerHz (10);
     }
@@ -99,8 +108,8 @@ public:
         if (a11y::is (key, KP::homeKey,     false, true))   { setNormalised (0.0f);    return true; }
         if (a11y::is (key, KP::endKey,      false, true))   { setNormalised (1.0f);    return true; }
 
-        if (a11y::is (key, KP::homeKey, true)) { select (0); return true; }
-        if (a11y::is (key, KP::endKey,  true)) { select ((int) entries.size() - 1); return true; }
+        if (a11y::is (key, KP::homeKey, true)) { selectJumpingGroups (0); return true; }
+        if (a11y::is (key, KP::endKey,  true)) { selectJumpingGroups ((int) entries.size() - 1); return true; }
 
         const int begin = groupBegin (cursor), end = groupEnd (cursor);
         if (a11y::is (key, KP::upKey))        { if (cursor > begin) select (cursor - 1); return true; }
@@ -127,12 +136,7 @@ public:
             const int found = a11y::findByInitial ((int) entries.size(), cursor, direction, initial,
                                                    [this] (int i) { return nameOf ((size_t) i); });
             if (found >= 0)
-            {
-                if (entries[(size_t) found].group != entries[(size_t) cursor].group)
-                    selectWithGroup (found);
-                else
-                    select (found);
-            }
+                selectJumpingGroups (found);
             return true;
         }
 
@@ -166,7 +170,13 @@ public:
         {
         public:
             explicit LiveTitleHandler (AccessibleParameterList& o)
-                : juce::AccessibilityHandler (o, juce::AccessibilityRole::list), owner (o) {}
+                : juce::AccessibilityHandler (o, juce::AccessibilityRole::list,
+                      juce::AccessibilityActions().addAction (juce::AccessibilityActionType::showMenu, [&o]
+                      {
+                          if (! o.entries.empty() && o.onContextMenu)
+                              o.onContextMenu (*o.current());
+                      })),
+                  owner (o) {}
             juce::String getTitle() const override { return owner.currentLine(); }
         private:
             AccessibleParameterList& owner;
@@ -230,9 +240,23 @@ private:
 
     void selectWithGroup (int index)
     {
-        cursor = juce::jlimit (0, (int) entries.size() - 1, index);
+        index = juce::jlimit (0, (int) entries.size() - 1, index);
+        if (index == cursor)
+            return; // edge: silent
+        cursor = index;
         repaint();
         a11y::announce (*this, entries[(size_t) cursor].group + ". " + currentLine());
+    }
+
+    void selectJumpingGroups (int index)
+    {
+        index = juce::jlimit (0, (int) entries.size() - 1, index);
+        if (index == cursor)
+            return;
+        if (entries[(size_t) index].group != entries[(size_t) cursor].group)
+            selectWithGroup (index);
+        else
+            select (index);
     }
 
     void step (int direction, a11y::StepSize size)
@@ -251,6 +275,7 @@ private:
     void beginEntry()
     {
         auto* p = current();
+        finishingEntry = false;
         entryField.setTitle (nameOf ((size_t) cursor) + ", type a value");
         entryField.setText (p->getCurrentValueAsText(), false);
         entryField.setVisible (true);
@@ -258,14 +283,20 @@ private:
         entryField.selectAll();
     }
 
-    void finishEntry (bool apply)
+    void finishEntry (bool apply, bool restoreFocus)
     {
+        if (finishingEntry)
+            return;
+        finishingEntry = true;
         const auto text = entryField.getText();
         // Hide the field and return focus asynchronously: this runs inside the field's own
         // key handling, and hiding a focused component there can crash hosts (RT-04).
-        juce::MessageManager::callAsync ([safeThis = juce::Component::SafePointer<AccessibleParameterList> (this), text, apply]
+        juce::MessageManager::callAsync ([safeThis = juce::Component::SafePointer<AccessibleParameterList> (this), text, apply, restoreFocus]
         {
-            if (safeThis == nullptr || ! safeThis->entryField.isVisible())
+            if (safeThis == nullptr)
+                return;
+            safeThis->finishingEntry = false;
+            if (! safeThis->entryField.isVisible())
                 return;
 
             bool valid = true;
@@ -277,14 +308,17 @@ private:
                     a11y::setByUser (*safeThis->current(), normalised);
             }
 
-            // Focus first, then hide the field: never hide the focused component (FOC-02).
-            safeThis->grabKeyboardFocus();
-            if (auto* handler = safeThis->getAccessibilityHandler())
-                handler->grabFocus(); // force the UIA focus event (REAPER sometimes misses it)
+            if (restoreFocus)
+            {
+                // Focus first, then hide the field: never hide the focused component (FOC-02).
+                safeThis->grabKeyboardFocus();
+                if (auto* handler = safeThis->getAccessibilityHandler())
+                    handler->grabFocus(); // force the UIA focus event (REAPER sometimes misses it)
+            }
             safeThis->entryField.setVisible (false);
             safeThis->repaint();
 
-            if (! valid)
+            if (! valid && restoreFocus)
                 safeThis->announcer.say ("Invalid value: " + text.trim() + ". Type a number or an option name.");
         });
     }
@@ -298,6 +332,7 @@ private:
 
     std::vector<Entry> entries;
     int cursor = 0;
+    bool finishingEntry = false;
     juce::String lastPaintedLine;
     juce::TextEditor entryField;
     a11y::Announcer announcer { *this }; // delayed: speaks after the focus-change speech

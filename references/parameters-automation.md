@@ -87,7 +87,8 @@ automation write and extra speech. Fix (ToneTrace):
 void setFromHost (double v)
 {
     const juce::ScopedValueSetter<bool> guard (syncingFromHost, true);
-    setValue (v, juce::sendNotificationSync);
+    // dontSendNotification avoids firing UIA valueChanged on host automation (SPK-09).
+    setValue (v, juce::dontSendNotification);
 }
 // in onValueChange: if (syncingFromHost) return;
 ```
@@ -116,8 +117,8 @@ parameter". From the keyboard an explicit command is needed. LSampler-24:
    unchanged) and say "Direct automation toggle unavailable. Last touched: Slot 1 -
    Volume". In REAPER users can bind a key to "Show/hide envelope for last touched FX
    parameter".
-5. For "Set All" modes and other non-automatable rows, say what to do instead ("Use
-   Alt+U for Relative macro automation").
+5. For "Set All" modes and other non-automatable rows, say what to do instead (e.g., in
+   LSampler-24: "Use Alt+U for Relative macro automation").
 
 **Alt+Shift+A: deactivate all active envelopes of this instance (TEST158).**
 - Only this plugin instance (verified as in section 8); if the instance cannot be
@@ -143,7 +144,11 @@ in the processor and `queryInterface` that IID in `setIHostApplication(FUnknown*
   `getReaperParent(1)` gives this instance's track; `GetTouchedOrFocusedFX` gives the
   focused track/FX; the tracks must match; `TrackFX_GetParamName` at the index must match
   your parameter name. Otherwise do nothing: with several instances it is easy to change
-  someone else's.
+  someone else's. Note: track + parameter name alone still cannot distinguish two
+  identical instances of the same plugin on the same track; when `GetTouchedOrFocusedFX`
+  is not unambiguously focused on this editor window (e.g. `hasKeyboardFocus(true)` is
+  false or multiple identical FX exist on the track), refuse safely and tell the user
+  instead of risking the wrong instance.
 - Envelope: `GetFXEnvelope(track, fx, param, create)`;
   `GetSetEnvelopeInfo_String(env, "ACTIVE"/"VISIBLE"/"ARM", buf, set)`. On: ACTIVE=1,
   VISIBLE=1, ARM=1. Off: ACTIVE=0, ARM=0, VISIBLE=0; points are kept. ACTIVE first: an

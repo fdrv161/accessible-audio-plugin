@@ -46,6 +46,8 @@ public:
         if (visual != nullptr)
             visual->removeComponentListener (this);
         visual = nullptr;
+        if (auto* parent = getParentComponent())
+            parent->removeChildComponent (this);
     }
 
     void paint (juce::Graphics& g) override
@@ -72,11 +74,13 @@ private:
         if (visual == nullptr)
             return;
         setBounds (visual->getBounds());
+        setEnabled (visual->isEnabled());
         setVisible (visual->isVisible());
     }
 
     void componentMovedOrResized (juce::Component&, bool, bool) override { syncToVisual(); }
     void componentVisibilityChanged (juce::Component&) override { syncToVisual(); }
+    void componentEnablementChanged (juce::Component&) override { syncToVisual(); }
     void componentBeingDeleted (juce::Component&) override { visual = nullptr; setVisible (false); }
 };
 
@@ -98,9 +102,10 @@ public:
         entryField.setMultiLine (false);
         entryField.setSelectAllWhenFocused (true);
         entryField.setEscapeAndReturnKeysConsumed (true);
-        entryField.onReturnKey = [this] { finishEntry (true); };
-        entryField.onEscapeKey = [this] { finishEntry (false); };
-        entryField.onFocusLost = [this] { if (entryField.isVisible()) finishEntry (false); };
+        entryField.onReturnKey = [this] { finishEntry (true, true); };
+        entryField.onEscapeKey = [this] { finishEntry (false, true); };
+        // Leaving via Tab, Alt+Tab or mouse click cancels without stealing focus back.
+        entryField.onFocusLost = [this] { if (entryField.isVisible() && ! finishingEntry) finishEntry (false, false); };
     }
 
     bool isToggle() const { return param.isBoolean(); }
@@ -177,7 +182,7 @@ public:
         {
         public:
             explicit TextValue (ParameterOverlay& o) : owner (o) {}
-            bool isReadOnly() const override { return false; }
+            bool isReadOnly() const override { return ! owner.isEnabled(); }
             juce::String getCurrentValueAsString() const override { return valueText (owner.param); }
             void setValueAsString (const juce::String& text) override
             {
@@ -208,6 +213,7 @@ private:
 
     void beginEntry()
     {
+        finishingEntry = false;
         entryField.setTitle (getTitle() + ", type a value");
         entryField.setText (param.getCurrentValueAsText(), false);
         entryField.setVisible (true);
@@ -215,13 +221,19 @@ private:
         entryField.selectAll();
     }
 
-    void finishEntry (bool apply)
+    void finishEntry (bool apply, bool restoreFocus)
     {
+        if (finishingEntry)
+            return;
+        finishingEntry = true;
         const auto text = entryField.getText();
         // Asynchronous: this runs inside the field's own key handling (RT-03, RT-04).
-        juce::MessageManager::callAsync ([safeThis = juce::Component::SafePointer<ParameterOverlay> (this), text, apply]
+        juce::MessageManager::callAsync ([safeThis = juce::Component::SafePointer<ParameterOverlay> (this), text, apply, restoreFocus]
         {
-            if (safeThis == nullptr || ! safeThis->entryField.isVisible())
+            if (safeThis == nullptr)
+                return;
+            safeThis->finishingEntry = false;
+            if (! safeThis->entryField.isVisible())
                 return;
             bool valid = true;
             if (apply)
@@ -231,32 +243,42 @@ private:
                 if (valid) // silent: the focus speech below reads the new value
                     setByUser (safeThis->param, normalised);
             }
-            safeThis->grabKeyboardFocus(); // focus first, then hide the field (FOC-02)
-            if (auto* handler = safeThis->getAccessibilityHandler())
-                handler->grabFocus();
+            if (restoreFocus)
+            {
+                safeThis->grabKeyboardFocus(); // focus first, then hide the field (FOC-02)
+                if (auto* handler = safeThis->getAccessibilityHandler())
+                    handler->grabFocus();
+            }
             safeThis->entryField.setVisible (false);
             if (safeThis->visual != nullptr)
                 safeThis->visual->repaint();
-            if (! valid)
+            if (! valid && restoreFocus)
                 safeThis->announcer.say ("Invalid value: " + text.trim() + ". Type a number or an option name.");
         });
     }
 
     juce::RangedAudioParameter& param;
     juce::TextEditor entryField;
+    bool finishingEntry = false;
     Announcer announcer { *this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ParameterOverlay)
 };
 
 // Overlay for a custom-painted button (icon, clickable label, drawn switch).
-// Set isOn to make it a toggle with a checked state.
+// Set isOn before attachTo() (or call setToggleStateSource()) to make it a toggle.
 class ActionOverlay : public OverlayBase
 {
 public:
     std::function<void()> onPress;
     std::function<void()> onContextMenu;
-    std::function<bool()> isOn; // optional: present = toggle button
+    std::function<bool()> isOn; // optional: present = toggle button (set before attachTo)
+
+    void setToggleStateSource (std::function<bool()> fn)
+    {
+        isOn = std::move (fn);
+        invalidateAccessibilityHandler();
+    }
 
     // title = the action ("Load preset"); shortcut = spoken after the role ("Alt+O").
     explicit ActionOverlay (const juce::String& title, const juce::String& shortcut = {})
@@ -317,8 +339,13 @@ public:
 private:
     void press()
     {
+        // Guard against onPress() closing a dialog or destroying this overlay.
+        juce::Component::SafePointer<ActionOverlay> safeThis (this);
         if (onPress)
             onPress();
+        if (safeThis == nullptr)
+            return;
+
         if (isOn) // let the screen reader say "checked"/"not checked"
         {
             if (auto* handler = getAccessibilityHandler())

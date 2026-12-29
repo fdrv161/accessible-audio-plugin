@@ -15,6 +15,8 @@ project(MyPlugin VERSION 1.0.0 LANGUAGES C CXX)
 if(MSVC)
     # Static runtime: the plugin does not depend on installed VC++ redistributables.
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    # UTF-8 source and execution charset so juce::String::fromUTF8("...") works cleanly in C++20.
+    add_compile_options(/utf-8)
 endif()
 
 include(FetchContent)
@@ -140,7 +142,7 @@ jobs:
       - name: Static accessibility audit
         run: python tools/a11y_audit.py Source CMakeLists.txt
       - name: Configure
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+        run: cmake -S . -B build -A x64
       - name: Build
         run: cmake --build build --config Release
       - name: Tests
@@ -163,7 +165,7 @@ Visual Studio Build Tools with "Desktop development with C++" (it includes the W
 SDK), CMake 3.22+:
 
 ```bash
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake -S . -B build -A x64
 cmake --build build --config Release
 ```
 

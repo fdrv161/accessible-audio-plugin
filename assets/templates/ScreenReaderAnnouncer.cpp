@@ -45,7 +45,7 @@ struct UiaApi
 {
     UiaApi()
     {
-        if (auto* dll = ::LoadLibraryW (L"UIAutomationCore.dll"))
+        if (auto* dll = ::LoadLibraryExW (L"UIAutomationCore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32))
         {
             raise          = reinterpret_cast<RaiseNotificationFn> (::GetProcAddress (dll, "UiaRaiseNotificationEvent"));
             returnProvider = reinterpret_cast<ReturnProviderFn>    (::GetProcAddress (dll, "UiaReturnRawElementProvider"));
@@ -281,14 +281,16 @@ void clearMsaaName (HWND hwnd)
 // OSARA's fallback: give the focused window this text as its MSAA name for a moment and
 // fire a name-change event; the screen reader reads the new name of the focus.
 // UNVERIFIED in JUCE plugins (JUCE windows are UIA-native): test with JAWS.
-bool announceViaMsaaName (const juce::String& text)
+bool announceViaMsaaName (HWND editorWindow, const juce::String& text)
 {
     static juce::String lastText; // message thread only
     static HWND lastWindow = nullptr;
+    static juce::uint64 generation = 0;
 
     HWND focus = ::GetFocus();
-    if (focus == nullptr)
-        return false;
+    if (focus == nullptr || editorWindow == nullptr
+        || (focus != editorWindow && ! ::IsChild (editorWindow, focus)))
+        return false; // never alter the MSAA name of a window outside this plugin editor
 
     auto services = createAccPropServices();
     if (services == nullptr)
@@ -299,17 +301,22 @@ bool announceViaMsaaName (const juce::String& text)
 
     // Clients may ignore a name change to the same text: make it different.
     const auto spoken = text == lastText ? text + " " : text;
-    services->SetHwndPropStr (focus, (DWORD) OBJID_CLIENT, CHILDID_SELF, propIdAccName, spoken.toWideCharPointer());
+    const auto hr = services->SetHwndPropStr (focus, (DWORD) OBJID_CLIENT, CHILDID_SELF,
+                                              propIdAccName, spoken.toWideCharPointer());
     services->Release();
+    if (FAILED (hr))
+        return false;
+
     ::NotifyWinEvent (EVENT_OBJECT_NAMECHANGE, focus, OBJID_CLIENT, CHILDID_SELF);
 
     lastText = spoken;
     lastWindow = focus;
+    const auto token = ++generation;
 
     // Remove the override soon, or the window would later be read with this old message.
-    juce::Timer::callAfterDelay (2000, [focus, spoken]
+    juce::Timer::callAfterDelay (2000, [focus, token]
     {
-        if (lastWindow == focus && lastText == spoken)
+        if (generation == token && lastWindow == focus)
         {
             clearMsaaName (focus);
             lastWindow = nullptr;
@@ -332,17 +339,20 @@ bool announce (juce::Component& componentInEditor, const juce::String& text, Spe
     if (peer == nullptr)
         return false; // editor not on screen yet
 
+    auto* editorWindow = static_cast<HWND> (peer->getNativeHandle());
     if (screenReaderIgnoresUiaNotifications())
-        return announceViaMsaaName (text);
+        return announceViaMsaaName (editorWindow, text);
 
     const auto& api = uia();
     if (! api.usable() || ! api.listening())
         return false; // Windows older than 10 1709, or no screen reader running
 
-    auto* provider = providerForEditorWindow (static_cast<HWND> (peer->getNativeHandle()));
+    auto* provider = providerForEditorWindow (editorWindow);
     if (provider == nullptr)
         return false;
 
+    // Keep provider alive across the UIA call in case re-entrant messages destroy the window.
+    provider->AddRef();
     auto* message  = ::SysAllocString (text.toWideCharPointer());
     auto* activity = ::SysAllocString (L"JucePluginAnnouncement");
     const auto result = api.raise (provider, notificationKindOther,
@@ -350,6 +360,7 @@ bool announce (juce::Component& componentInEditor, const juce::String& text, Spe
                                    message, activity);
     ::SysFreeString (message);
     ::SysFreeString (activity);
+    provider->Release();
     return SUCCEEDED (result);
 
    #elif JUCE_MAC

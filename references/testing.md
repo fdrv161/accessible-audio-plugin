@@ -10,7 +10,8 @@ or not at all. Speech in a real host is verified only by a person with a screen 
 ## 1. Key routing tests
 
 Speech cannot be tested in CI, key routing can: create the processor and editor in a
-console test and call `keyPressed` directly.
+console test and call your central key router (`handleKeyPress(key, source)`) or the
+focused control's `keyPressed(key)` directly.
 
 ```cpp
 MyAudioProcessor p;
@@ -18,12 +19,12 @@ auto editor = std::make_unique<MyAudioProcessorEditor> (p);
 auto key = [] (int code, int mods = 0, juce::juce_wchar ch = 0)
 { return juce::KeyPress (code, juce::ModifierKeys (mods), ch); };
 
-require (! editor->keyPressed (key (juce::KeyPress::spaceKey), slotCell),
+require (! editor->handleKeyPress (key (juce::KeyPress::spaceKey), slotCell),
          "On the main page Space belongs to the host transport");
-require (editor->keyPressed (key (juce::KeyPress::returnKey), slotCell), "Enter opens parameters");
-require (editor->keyPressed (key ('Z', juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::commandModifier, 'z'), grid),
+require (editor->handleKeyPress (key (juce::KeyPress::returnKey), slotCell), "Enter opens parameters");
+require (editor->handleKeyPress (key ('Z', juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::commandModifier, 'z'), grid),
          "Grid consumes unrelated host Ctrl commands");
-require (editor->keyPressed (key (juce::KeyPress::escapeKey), grid), "Escape returns to slots");
+require (editor->handleKeyPress (key (juce::KeyPress::escapeKey), grid), "Escape returns to slots");
 require (grid.getAccessibilityHandler()->getTitle() == "Cutoff, 1200 Hz", "Row text after navigation");
 ```
 
@@ -76,10 +77,12 @@ powershell -ExecutionPolicy Bypass -File scripts/uia_inspect.ps1 -Mode Watch -Se
 ```
 
 - Tree: every element as "role, name, value, states", with PROBLEM for focusable
-  elements without a name (CTL-01) and NOTE for number-only values (CTL-02) and duplicate
-  names (CTL-04). Exit code 1 if there are problems.
-- Watch: every focus change and every change of the focused element's name or value with
-  a time stamp, roughly what NVDA announces. Ask the user to run it while reproducing a
+  elements without a name (CTL-01) and read-only toggle values (CTL-09), plus NOTE for
+  number-only slider values (CTL-02) and duplicate names (CTL-04). Exit code 1 if there
+  are problems, 2 if no elements could be read.
+- Watch: polls focus every 150 ms (optionally filtered by `-Process` / `-Title`) and logs
+  changes to focused element, Name, Value, ToggleState, and RangeValue with a time stamp,
+  roughly approximating what NVDA announces. Ask the user to run it while reproducing a
   problem and send the log.
 - Not visible to it: JUCE descriptions (UIA FullDescription) and notifications (the
   announcements). Those need NVDA's Speech Viewer.
@@ -173,7 +176,9 @@ expected phrase; NVDA's Speech Viewer shows exactly what was said.
     CTL-09).
 22. Tab through every scrolling page: no "unknown", each control scrolls into view
     (CTL-10).
-23. Home on every value control: the minimum is spoken; End: the maximum (KEY-15).
+23. Home/End: on every slider/value control, Home speaks minimum and End speaks maximum
+    (KEY-15); on lists/grids, Home/End jump to first/last item; in text fields, start/end
+    of line.
 
 ## 7. Iteration note
 
@@ -203,9 +208,9 @@ Test in <DAW> with <screen reader>:
 ## 8. Bug report from a user
 
 Ask for (from ToneTrace, extended):
-- Windows or macOS version, DAW and version, plugin version and format (VST3/CLAP),
+- Windows or macOS version, DAW and version, plugin version and format (VST3/CLAP/AU),
   window docked or floating;
-- screen reader and version, OSARA version;
+- screen reader and version (NVDA, JAWS, Narrator, VoiceOver), OSARA version if REAPER;
 - plugin window or host parameter list;
 - steps, what they expected to hear, what they heard (Speech Viewer text);
 - for a wrong or silent element: NVDA developer info, pasted as text (below);

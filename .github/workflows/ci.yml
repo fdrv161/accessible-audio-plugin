@@ -15,15 +15,23 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Python unit tests
+        run: python3 -m unittest discover -s tests -v
       - name: Static accessibility audit on templates
         run: python3 scripts/a11y_audit.py assets/templates --strict
 
   compile-windows:
     runs-on: windows-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        juce_tag: [ "8.0.18-security", "9.0.7" ]
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S tests/compile_templates -B build
+        run: cmake -S tests/compile_templates -B build -DJUCE_TAG=${{ matrix.juce_tag }}
       - name: Build
         run: cmake --build build --config Release --parallel
+      - name: Run template tests
+        run: ctest --test-dir build -C Release --output-on-failure

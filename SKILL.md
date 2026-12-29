@@ -231,6 +231,6 @@ Checked in December 2026. Re-check when much time has passed or before a release
 Write in the user's language, short, as a list; no tables, no ASCII art (the user most
 likely listens with a screen reader). Always three blocks: what was done; what was
 verified for accessibility and how (test, script, reading code); what to check by ear
-in the DAW, as concrete steps with expected phrases ("open Alt+M, press F2, then
-Ctrl+Down Arrow: NVDA should say 'Sample 2, Velocity Low, 1'"). Name anything not
-verified (templates not compiled, JAWS fallback untested).
+in the DAW, as concrete steps with expected phrases ("focus Cutoff, press Alt+Up Arrow:
+NVDA should say '1250 Hz'; press Escape in the browser: focus returns to the Load
+button"). Name anything not verified (templates not compiled, JAWS fallback untested).

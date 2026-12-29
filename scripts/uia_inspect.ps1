@@ -12,8 +12,8 @@
   Modes:
     List   lists JUCE windows (plugin editors, standalone apps) on screen.
     Tree   prints the accessibility tree of one window and reports problems.
-    Watch  prints every focus change and every change of the focused element's
-           name or value for some seconds: roughly what NVDA announces.
+    Watch  polls focus and element properties every 150 ms and reports observed
+           changes in focus, name, value, toggle state and range value.
 
   A JUCE window is found by its window class name, which starts with "JUCE_".
   For other frameworks pass -Title to inspect any window.
@@ -23,10 +23,10 @@
 .PARAMETER Mode
   List, Tree or Watch. Default: Tree.
 .PARAMETER Process
-  Process name without .exe, for example reaper. Limits the search to that program.
+  Process name without .exe, for example reaper. Watch also accepts a process ID.
 .PARAMETER Title
-  Part of a top-level window title. If that window contains JUCE windows, the first
-  one is used; otherwise the window itself is inspected.
+  Part of a top-level window title. Watch only reports focus within matching windows.
+  In Tree, a matching JUCE window is preferred over the top-level window itself.
 .PARAMETER Index
   Which JUCE window to use when several are found (numbers from -Mode List). Default 1.
 .PARAMETER Depth
@@ -91,13 +91,21 @@ function Describe($element) {
     $selItem = Get-Pattern $element ([System.Windows.Automation.SelectionItemPattern]::Pattern)
     $expand = Get-Pattern $element ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
 
-    $valueText = ''
-    if ($value) { $valueText = $value.Current.Value; $parts += "value `"$valueText`"" }
+    $valueText = ''; $valueReadOnly = $false; $rangeValue = $null; $toggleState = $null
+    if ($value) {
+        $v = $value.Current
+        $valueText = $v.Value; $valueReadOnly = $v.IsReadOnly
+        $parts += "value `"$valueText`" (read-only: $valueReadOnly)"
+    }
     if ($range) {
         $r = $range.Current
-        $parts += "range value $($r.Value) of $($r.Minimum) to $($r.Maximum)"
+        $rangeValue = $r.Value
+        $parts += "range value $rangeValue of $($r.Minimum) to $($r.Maximum)"
     }
-    if ($toggle) { $parts += "toggle $($toggle.Current.ToggleState)" }
+    if ($toggle) {
+        $toggleState = $toggle.Current.ToggleState
+        $parts += "toggle $toggleState"
+    }
     if ($selItem -and $selItem.Current.IsSelected) { $parts += 'selected' }
     if ($expand) { $parts += "$($expand.Current.ExpandCollapseState)" }
     if ($c.IsKeyboardFocusable) { $parts += 'focusable' }
@@ -113,12 +121,15 @@ function Describe($element) {
     if ($range -and -not $value) {
         $problems += 'NOTE: number only, no text value: screen readers may read a bare number (CTL-02)'
     }
-    if ($value -and $range -and $valueText -match '^-?[0-9.]+$') {
+    if (($role -eq 'Slider' -or $range) -and $valueText -match '^[+-]?(?:[0-9]+(?:[.,][0-9]+)?|[.,][0-9]+)\z') {
         $problems += 'NOTE: value text is a bare number without units (CTL-02)'
+    }
+    if ($toggle -and $value -and $valueReadOnly) {
+        $problems += 'PROBLEM: toggle exposes a read-only value, which NVDA may announce (defect CTL-09)'
     }
 
     return [pscustomobject]@{ Line = ($parts -join ', ') + '.'; Problems = $problems; Name = $name; Value = $valueText;
-                              Focusable = [bool] $c.IsKeyboardFocusable }
+                              Focusable = [bool] $c.IsKeyboardFocusable; ToggleState = $toggleState; RangeValue = $rangeValue }
 }
 
 # HWND-backed elements only: fast search for JUCE windows inside host windows.
@@ -127,27 +138,29 @@ function Find-JuceWindows {
         New-Object System.Windows.Automation.NotCondition (
             New-Object System.Windows.Automation.PropertyCondition ($AE::NativeWindowHandleProperty, 0)))
 
-    $tops = $AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,
-                                     [System.Windows.Automation.Condition]::TrueCondition)
     $found = New-Object System.Collections.ArrayList
+    try {
+        $tops = $AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,
+                                         [System.Windows.Automation.Condition]::TrueCondition)
+    } catch { $script:readErrors++; return ,$found }
     foreach ($top in $tops) {
         try {
             if ($Process -and (Get-ProcessName $top.Current.ProcessId) -ne $Process) { continue }
             if ($Title -and $top.Current.Name -notlike "*$Title*") { continue }
-        } catch { continue }
+        } catch { $script:readErrors++; continue }
         $stack = New-Object System.Collections.Stack
         $stack.Push(@($top, 0, $false))
         while ($stack.Count -gt 0) {
             $item = $stack.Pop()
             $el = $item[0]; $level = $item[1]; $insideJuce = $item[2]
             $isJuce = $false
-            try { $isJuce = $el.Current.ClassName -like 'JUCE_*' } catch { }
+            try { $isJuce = $el.Current.ClassName -like 'JUCE_*' } catch { $script:readErrors++ }
             if ($isJuce -and -not $insideJuce) { [void] $found.Add($el) }
             if ($level -ge 12) { continue }
-            try { $child = $hwndWalker.GetFirstChild($el) } catch { $child = $null }
+            try { $child = $hwndWalker.GetFirstChild($el) } catch { $script:readErrors++; $child = $null }
             while ($child -ne $null) {
                 $stack.Push(@($child, ($level + 1), ($insideJuce -or $isJuce)))
-                try { $child = $hwndWalker.GetNextSibling($child) } catch { $child = $null }
+                try { $child = $hwndWalker.GetNextSibling($child) } catch { $script:readErrors++; $child = $null }
             }
         }
     }
@@ -155,15 +168,36 @@ function Find-JuceWindows {
 }
 
 function Get-TitledWindow {
-    $tops = $AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,
-                                     [System.Windows.Automation.Condition]::TrueCondition)
+    try {
+        $tops = $AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,
+                                         [System.Windows.Automation.Condition]::TrueCondition)
+    } catch { $script:readErrors++; return $null }
     foreach ($top in $tops) {
         try {
             if ($Process -and (Get-ProcessName $top.Current.ProcessId) -ne $Process) { continue }
             if ($top.Current.Name -like "*$Title*") { return $top }
-        } catch { }
+        } catch { $script:readErrors++ }
     }
     return $null
+}
+
+function Test-WatchTarget($element, [int] $processId) {
+    if ($Process -and $Process -ne [string] $processId -and (Get-ProcessName $processId) -ne $Process) {
+        return $false
+    }
+    if (-not $Title) { return $true }
+
+    # Walk raw parents to the desktop child, including non-control elements.
+    $desktop = $AE::RootElement
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    while ($null -ne $element -and -not $desktop.Equals($element)) {
+        $parent = $walker.GetParent($element)
+        if ($desktop.Equals($parent)) {
+            return ([string] $element.Current.Name).IndexOf($Title, [StringComparison]::OrdinalIgnoreCase) -ge 0
+        }
+        $element = $parent
+    }
+    return $false
 }
 
 if ($Delay -gt 0) {
@@ -172,14 +206,13 @@ if ($Delay -gt 0) {
 }
 
 if ($Mode -eq 'Watch') {
-    Write-Line "Watching focus for $Seconds seconds. Use the plugin; every focus, name or value change is listed."
+    Write-Line "Watching for $Seconds seconds. Polling focus and properties every 150 ms; brief changes may be missed."
     $end = (Get-Date).AddSeconds($Seconds)
-    $lastId = ''; $lastName = $null; $lastValue = $null
+    $lastId = $null; $last = $null
     while ((Get-Date) -lt $end) {
-        $focused = $null
-        try { $focused = $AE::FocusedElement } catch { }
-        if ($focused -ne $null) {
-            try {
+        try {
+            $focused = $AE::FocusedElement
+            if ($null -ne $focused -and (Test-WatchTarget $focused $focused.Current.ProcessId)) {
                 $id = ($focused.GetRuntimeId() -join '.')
                 $d = Describe $focused
                 $time = (Get-Date).ToString('HH:mm:ss')
@@ -187,20 +220,24 @@ if ($Mode -eq 'Watch') {
                     $app = Get-ProcessName $focused.Current.ProcessId
                     Write-Line "$time Focus in ${app}: $($d.Line)"
                     foreach ($p in $d.Problems) { Write-Line "  $p" }
-                } elseif ($d.Name -ne $lastName) {
-                    Write-Line "$time Name changed: `"$($d.Name)`""
-                } elseif ($d.Value -ne $lastValue) {
-                    Write-Line "$time Value changed: `"$($d.Value)`""
+                } else {
+                    if ($d.Name -cne $last.Name) { Write-Line "$time Name changed: `"$($d.Name)`"" }
+                    if ($d.Value -cne $last.Value) { Write-Line "$time Value changed: `"$($d.Value)`"" }
+                    if ($d.ToggleState -ne $last.ToggleState) { Write-Line "$time Toggle state changed: $($d.ToggleState)" }
+                    if ($d.RangeValue -ne $last.RangeValue) { Write-Line "$time Range value changed: $($d.RangeValue)" }
                 }
-                $lastId = $id; $lastName = $d.Name; $lastValue = $d.Value
-            } catch { }
-        }
+                $lastId = $id; $last = $d
+            } else {
+                $lastId = $null; $last = $null
+            }
+        } catch { }
         Start-Sleep -Milliseconds 150
     }
     Write-Line 'Watch finished.'
     exit 0
 }
 
+$readErrors = 0
 $windows = Find-JuceWindows
 
 if ($Mode -eq 'List') {
@@ -226,11 +263,17 @@ if ($windows.Count -ge $Index -and $Index -ge 1) {
     $target = Get-TitledWindow
 }
 if ($target -eq $null) {
-    Write-Line 'No window to inspect. Open the plugin window, then use -Mode List, or pass -Title with part of the window title.'
+    if ($readErrors -gt 0) { Write-Warning "UI Automation traversal/read errors: $readErrors." }
+    Write-Error 'No window to inspect. Open the plugin window, then use -Mode List, or pass -Title with part of the window title.' -ErrorAction Continue
     exit 2
 }
 
-Write-Line "Tree of `"$($target.Current.Name)`" in $(Get-ProcessName $target.Current.ProcessId). Control view, depth up to $Depth."
+$heading = 'Tree of selected window'
+try {
+    $c = $target.Current
+    $heading = "Tree of `"$($c.Name)`" in $(Get-ProcessName $c.ProcessId)"
+} catch { $readErrors++ }
+Write-Line "$heading. Control view, depth up to $Depth."
 $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
 $count = 0; $focusable = 0; $problemCount = 0; $noteCount = 0
 $names = @{}
@@ -244,17 +287,17 @@ while ($stack.Count -gt 0) {
     [void] $ordered.Add(@($el, $level))
     if ($level -ge $Depth) { continue }
     $children = New-Object System.Collections.ArrayList
-    try { $child = $walker.GetFirstChild($el) } catch { $child = $null }
+    try { $child = $walker.GetFirstChild($el) } catch { $readErrors++; $child = $null }
     while ($child -ne $null) {
         [void] $children.Add($child)
-        try { $child = $walker.GetNextSibling($child) } catch { $child = $null }
+        try { $child = $walker.GetNextSibling($child) } catch { $readErrors++; $child = $null }
     }
     for ($i = $children.Count - 1; $i -ge 0; $i--) { $stack.Push(@($children[$i], ($level + 1))) }
 }
 
 foreach ($entry in $ordered) {
     $el = $entry[0]; $level = $entry[1]
-    try { $d = Describe $el } catch { continue }
+    try { $d = Describe $el } catch { $readErrors++; continue }
     $count++
     if ($d.Focusable) {
         $focusable++
@@ -275,6 +318,11 @@ foreach ($key in $names.Keys) {
 }
 
 Write-Line "Summary: $count elements, $focusable focusable, $problemCount problems, $noteCount notes."
+if ($readErrors -gt 0) { Write-Warning "UI Automation traversal/read errors: $readErrors." }
+if ($count -eq 0) {
+    Write-Error 'No elements could be read from the selected window.' -ErrorAction Continue
+    exit 2
+}
 Write-Line 'Not visible to this tool: JUCE descriptions (UIA FullDescription) and spoken notifications. Check those with NVDA.'
 if ($problemCount -gt 0) { exit 1 }
 exit 0

@@ -150,9 +150,9 @@ save browsers TEST123):
 - Bank load, import, export: background thread (one job at a time, low-priority
   ThreadPool); result back through MessageManager::callAsync with the editor's
   SafePointer.
-- During the job: remember focus; disable all controls except a status element; make the
-  status element focusable and focus it (only if focus was in the plugin); its title is
-  "Loading bank, 42 percent".
+- During the job: remember focus; make the status element focusable and move focus to
+  it BEFORE disabling the other controls (only if focus was in the plugin; defect
+  FOC-02); then disable all other controls. Its title is "Loading bank, 42 percent".
 - Speech: one phrase at start; the percent at most every 4 seconds and only while the
   status element has focus; at the end the result ("Bank loaded: Salamander" or the error
   and what to do) and focus back where it was.
@@ -184,15 +184,18 @@ order. Adding a nicer GUI must not change any key handler or phrase (LSampler-24
   (h1, h2); language navigation by links; focus to h1 when switching language; lists
   instead of tables where possible.
 - Language menu with a title; cancel returns focus.
-- Short spoken help (F1/F4) inside complex screens.
+- Short spoken help (F1) inside complex screens.
 
 ## 12. Page switcher (ToneTrace variant)
 
-- Page buttons are a radio group; only the selected one is focusable
-  (`setWantsKeyboardFocus(selected)`), so the row is one Tab stop.
+- Page buttons are a radio group; use `a11y::AccessibleTextToggle` (or
+  `AccessibleToggleButton`, CTL-09) so NVDA does not say "read only". Only the selected
+  button is focusable (`setWantsKeyboardFocus(selected)`), so the row is one Tab stop.
 - Left/Right, Home/End change the page and move focus to its button; title "Bands page
   selector", help with the keys.
-- On change: `notifyAccessibilityEvent(valueChanged)`.
+- On change: `notifyAccessibilityEvent(valueChanged)` plus `notifyToggleChanged` for
+  JUCE below 9.0.2 (CTL-07); do not add a manual `a11y::announce` for the same toggle
+  (SPK-03).
 - Ctrl+Tab / Ctrl+Shift+Tab change the page from anywhere.
 
 ## 13. Preview modes
@@ -222,7 +225,7 @@ focus moves after actions. If your plugin needs such options:
 
 - **Editor root not announced:** the editor returns `createIgnoredAccessibilityHandler
   (*this)` so REAPER's window name is not read twice (SPK-12).
-- **MIDI as navigation (LR-608, Alt+M):** in this mode a played note selects the slot it
+- **MIDI as navigation (LR-608 example, e.g. Alt+M):** in this mode a played note selects the slot it
   is mapped to and speaks it ("Layer 2. MIDI Note 36. Slot, Kick"); the same note again
   cycles through layers. Off by default and announced ("MIDI keyboard editing on. Play a
   MIDI key"); notes played before switching on are ignored (remember the last event
